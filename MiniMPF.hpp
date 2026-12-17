@@ -280,23 +280,20 @@ public:
         for (size_t i = 1; i < N; ++i) {
             mpz_t prod; mpz_init(prod);
             mpz_mul(prod, a[i].m_Mantisse.get_mpz(), b[i].m_Mantisse.get_mpz());
-            int prod_exp = a[i].m_Exponant + b[i].m_Exponant;
+            const int prod_exp = a[i].m_Exponant + b[i].m_Exponant;
+            // value = M * 2^E: to add, shift the mantissa with the LARGER
+            // exponent left by the difference and keep the SMALLER exponent.
             const int exp_diff = result.m_Exponant - prod_exp;
             if (exp_diff > 0) {
-                mpz_t scaled; mpz_init(scaled);
-                mpz_mul_2exp(scaled, prod, static_cast<mp_bitcnt_t>(exp_diff));
-                mpz_add(result.m_Mantisse.get_mpz(), result.m_Mantisse.get_mpz(), scaled);
-                mpz_clear(scaled);
-            } else if (exp_diff < 0) {
-                mpz_t scaled; mpz_init(scaled);
-                mpz_mul_2exp(scaled, result.m_Mantisse.get_mpz(), static_cast<mp_bitcnt_t>(-exp_diff));
+                // result has the larger exponent: scale it up, take prod's exponent
+                mpz_mul_2exp(result.m_Mantisse.get_mpz(), result.m_Mantisse.get_mpz(),
+                             static_cast<mp_bitcnt_t>(exp_diff));
                 result.m_Exponant = prod_exp;
-                mpz_set(result.m_Mantisse.get_mpz(), scaled);
-                mpz_add(result.m_Mantisse.get_mpz(), result.m_Mantisse.get_mpz(), prod);
-                mpz_clear(scaled);
-            } else {
-                mpz_add(result.m_Mantisse.get_mpz(), result.m_Mantisse.get_mpz(), prod);
+            } else if (exp_diff < 0) {
+                // prod has the larger exponent: scale it up, keep result's exponent
+                mpz_mul_2exp(prod, prod, static_cast<mp_bitcnt_t>(-exp_diff));
             }
+            mpz_add(result.m_Mantisse.get_mpz(), result.m_Mantisse.get_mpz(), prod);
             mpz_clear(prod);
         }
         result.normalize();
@@ -304,8 +301,9 @@ public:
     }
 
     // SIMD-INSPIRED DOT4 using 128-bit integers
-    // For the common case where all values have single-limb mantissas (from doubles)
-    // and equal exponents, we can use 128-bit integer arithmetic for speed.
+    // For the common case where all values have single-limb mantissas (from doubles),
+    // equal product exponents and products below 2^126, we can use 128-bit integer
+    // arithmetic for speed.
     // Falls back to fused version if conditions are not met or __uint128_t is unavailable.
     friend MiniMPF dot_product_simd4(const std::array<MiniMPF, 4>& a, const std::array<MiniMPF, 4>& b) {
         // Check if all exponents are equal
@@ -326,67 +324,59 @@ public:
         }
 
 #if MINI_GMP_PLUS_HAS_UINT128
-        // Fast path: all single-limb, same exponent
-        // Products are 53x53=106 bits, sum is up to 106+2=108 bits
-        // Use 128-bit integer type to handle this precisely
-        MINI_GMP_PLUS_UINT128_T products[4];
-        int signs[4];  // 1 or -1 for each product's sign
-        
+        // Fast path: all single-limb, same exponent.
+        // Products may have either sign, so positive and negative products are
+        // accumulated separately as unsigned 128-bit magnitudes and subtracted
+        // at the end.  Each product must be < 2^126 so that four of them cannot
+        // overflow 128 bits: mantissas built from doubles (at most 54 bits, so
+        // products of at most 108 bits) always qualify; wider single-limb
+        // mantissas (up to 64 bits) may not, and then fall back to the fused
+        // version, which is exact for any size.
+        typedef MINI_GMP_PLUS_UINT128_T uint128;
+        uint128 pos_sum = 0;
+        uint128 neg_sum = 0;
+
         for (size_t i = 0; i < 4; ++i) {
             const mpz_t& ma = a[i].m_Mantisse.get_mpz();
             const mpz_t& mb = b[i].m_Mantisse.get_mpz();
-            
-            uint64_t a_limb = ma->_mp_d[0];
-            uint64_t b_limb = mb->_mp_d[0];
-            
-            // Determine sign of product
-            bool a_neg = (ma->_mp_size < 0);
-            bool b_neg = (mb->_mp_size < 0);
-            signs[i] = (a_neg == b_neg) ? 1 : -1;
-            
-            // Multiply absolute values
-            products[i] = static_cast<MINI_GMP_PLUS_UINT128_T>(a_limb) * static_cast<MINI_GMP_PLUS_UINT128_T>(b_limb);
-        }
-        
-        // Sum absolute values of products
-        MINI_GMP_PLUS_UINT128_T abs_sum = products[0] + products[1] + products[2] + products[3];
-        
-        // Determine overall sign: XOR of all individual signs
-        // If odd number of negative products, result is negative
-        bool result_negative = false;
-        for (int s : signs) {
-            if (s < 0) result_negative = !result_negative;
-        }
-        
-        // Convert 128-bit result to MiniMPF
-        MiniMPF result;
-        result.m_Exponant = ref_exp;
-        
-        if (abs_sum == 0) {
-            result.m_Mantisse = MiniMPZ(0L);
-            result.m_Exponant = 0;
-        } else {
-            // Split 128-bit value into limbs for mpz_t
-            uint64_t lo = static_cast<uint64_t>(abs_sum);
-            uint64_t hi = static_cast<uint64_t>(abs_sum >> 64);
-            
-            mpz_t& m = result.m_Mantisse.get_mpz();
-            if (hi == 0) {
-                // Fits in single limb
-                m->_mp_size = result_negative ? -1 : 1;
-                m->_mp_d[0] = lo;
-            } else {
-                // Needs 2 limbs
-                // Check if it fits in the stack buffer
-                m->_mp_size = result_negative ? -2 : 2;
-                m->_mp_d[0] = lo;
-                m->_mp_d[1] = hi;
+
+            // A zero mantissa has _mp_size == 0 and its limb is meaningless
+            // (it can still hold an earlier value): the product is zero.
+            if (ma->_mp_size == 0 || mb->_mp_size == 0) {
+                continue;
             }
-            
+
+            const uint128 product = static_cast<uint128>(ma->_mp_d[0]) * static_cast<uint128>(mb->_mp_d[0]);
+            if (product >> 126) {
+                return dot_product_fused(a, b);
+            }
+            if ((ma->_mp_size < 0) != (mb->_mp_size < 0)) {
+                neg_sum += product;
+            } else {
+                pos_sum += product;
+            }
+        }
+
+        const bool result_negative = (neg_sum > pos_sum);
+        const uint128 abs_sum = result_negative ? neg_sum - pos_sum : pos_sum - neg_sum;
+
+        // Convert 128-bit result to MiniMPF (default-constructed: zero)
+        MiniMPF result;
+        if (abs_sum != 0) {
+            // mpz_limbs_write makes room for two limbs whatever the mpz's
+            // storage (stack buffer or heap); mpz_limbs_finish drops a zero
+            // high limb and applies the sign.
+            mpz_t& m = result.m_Mantisse.get_mpz();
+            mp_ptr limbs = mpz_limbs_write(m, 2);
+            limbs[0] = static_cast<mp_limb_t>(abs_sum);
+            limbs[1] = static_cast<mp_limb_t>(abs_sum >> 64);
+            mpz_limbs_finish(m, result_negative ? -2 : 2);
+            result.m_Exponant = ref_exp;
+
             // Normalize to remove trailing zeros
             result.normalize();
         }
-        
+
         return result;
 #else
         // __uint128_t not available, fall back to fused implementation

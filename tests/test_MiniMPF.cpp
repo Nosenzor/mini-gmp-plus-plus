@@ -1,7 +1,10 @@
 #include "../MiniMPF.hpp"
 
+#include <array>
 #include <cassert>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <iostream>
 
@@ -16,17 +19,17 @@ void test_default_and_sign() {
     assert(z.IsZero());
     assert(!z.IsPositive());
     assert(!z.IsNegative());
-    assert(z.Sign() == ZERO);
+    assert(z.Sign() == 0);
 
     MiniMPF p(MiniMPZ(7L), 0);
     assert(p.IsPositive());
     assert(!p.IsNegative());
-    assert(p.Sign() == POSITIVE);
+    assert(p.Sign() == 1);
 
     MiniMPF n(MiniMPZ(-11L), 0);
     assert(!n.IsPositive());
     assert(n.IsNegative());
-    assert(n.Sign() == NEGATIVE);
+    assert(n.Sign() == -1);
 
     n.FlipSign();
     assert(n.IsPositive());
@@ -230,6 +233,278 @@ void test_zero_stability() {
     std::cout << "Zero stability tests passed\n";
 }
 
+// ---------------------------------------------------------------------------
+// dot_product_fused / dot_product_simd4
+//
+// Both helpers are exact, so they must equal the plain operator chain
+// a[0]*b[0] + a[1]*b[1] + ... exactly (operator== aligns exponents and
+// compares mantissas, no rounding).  These checks are counted rather than
+// assert()-based, so a wrong result also fails Release (NDEBUG) builds.
+// ---------------------------------------------------------------------------
+
+int g_failures = 0;
+int g_checks = 0;
+
+// The reference: the left-to-right operator chain.
+template <std::size_t N>
+MiniMPF dot_operator_chain(const std::array<MiniMPF, N>& a, const std::array<MiniMPF, N>& b) {
+    MiniMPF sum = a[0] * b[0];
+    for (std::size_t i = 1; i < N; ++i) {
+        sum = sum + a[i] * b[i];
+    }
+    return sum;
+}
+
+bool check_same(const MiniMPF& got, const MiniMPF& expected, const char* what, bool verbose) {
+    ++g_checks;
+    if (got == expected) {
+        return true;
+    }
+    ++g_failures;
+    if (verbose) {
+        std::cout << "FAIL " << what << ": got " << got.Visu() << " (~" << got.Estimate()
+                  << "), expected " << expected.Visu() << " (~" << expected.Estimate() << ")\n";
+    }
+    return false;
+}
+
+void check_double(double got, double expected, const char* what) {
+    ++g_checks;
+    if (got != expected) {
+        ++g_failures;
+        std::cout << "FAIL " << what << ": got " << got << ", expected " << expected << "\n";
+    }
+}
+
+// dot_product_simd4 only exists for N == 4.
+template <std::size_t N>
+int check_simd4(const std::array<MiniMPF, N>&, const std::array<MiniMPF, N>&, const MiniMPF&,
+                const char*, bool) {
+    return 0;
+}
+
+int check_simd4(const std::array<MiniMPF, 4>& a, const std::array<MiniMPF, 4>& b,
+                const MiniMPF& expected, const char* label, bool verbose) {
+    if (check_same(dot_product_simd4(a, b), expected, label, verbose)) {
+        return 0;
+    }
+    if (verbose) std::cout << "     (dot_product_simd4)\n";
+    return 1;
+}
+
+// Checks dot_product_fused<N>, and dot_product_simd4 when N == 4, against
+// the operator chain.  Returns the number of helpers that disagreed.
+template <std::size_t N>
+int check_dot_helpers(const std::array<MiniMPF, N>& a, const std::array<MiniMPF, N>& b,
+                      const char* label, bool verbose) {
+    const MiniMPF expected = dot_operator_chain(a, b);
+    int failed = 0;
+    if (!check_same(dot_product_fused(a, b), expected, label, verbose)) {
+        if (verbose) std::cout << "     (dot_product_fused<" << N << ">)\n";
+        ++failed;
+    }
+    return failed + check_simd4(a, b, expected, label, verbose);
+}
+
+// splitmix64: fixed algorithm and seed, so the sequence is identical on
+// every platform and compiler (unlike std:: distributions).
+std::uint64_t splitmix64(std::uint64_t& state) {
+    std::uint64_t z = (state += 0x9E3779B97F4A7C15ULL);
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+    return z ^ (z >> 31);
+}
+
+// A full-precision double in [1, 2), with a random sign, scaled by 2^binade.
+// Every value of one binade gets the same MiniMPF(double) exponent.
+double random_double_in_binade(std::uint64_t& state, int binade) {
+    const double significand = 1.0 + std::ldexp(static_cast<double>(splitmix64(state) >> 12), -52);
+    const double sign = (splitmix64(state) & 1U) ? -1.0 : 1.0;
+    return sign * std::ldexp(significand, binade);
+}
+
+// Uniform integer in [lo, hi].
+int random_int(std::uint64_t& state, int lo, int hi) {
+    return lo + static_cast<int>(splitmix64(state) % static_cast<std::uint64_t>(hi - lo + 1));
+}
+
+void test_dot_product_fused_reproducer() {
+    // 2*1 + 1*1: the two products have different exponents, so the
+    // accumulator must be realigned.
+    const std::array<MiniMPF, 2> c{MiniMPF(2.0), MiniMPF(1.0)};
+    const std::array<MiniMPF, 2> d{MiniMPF(1.0), MiniMPF(1.0)};
+    const MiniMPF r = dot_product_fused(c, d);
+    check_same(r, MiniMPF(3.0), "dot_product_fused({2,1},{1,1})", true);
+    check_double(r.Estimate(), 3.0, "dot_product_fused({2,1},{1,1}).Estimate()");
+
+    // Same thing with the larger exponent last.
+    const std::array<MiniMPF, 2> e{MiniMPF(1.0), MiniMPF(2.0)};
+    const MiniMPF s = dot_product_fused(e, d);
+    check_same(s, MiniMPF(3.0), "dot_product_fused({1,2},{1,1})", true);
+
+    std::cout << "dot_product_fused reproducer tests done\n";
+}
+
+void test_dot_product_simd4_reproducer() {
+    // All values in [1, 2): equal exponents, so the 128-bit fast path runs.
+    // 1 + 1.25 + 1.5 - 1.75 = 2.
+    const std::array<MiniMPF, 4> a{MiniMPF(1.0), MiniMPF(1.25), MiniMPF(1.5), MiniMPF(-1.75)};
+    const std::array<MiniMPF, 4> b{MiniMPF(1.0), MiniMPF(1.0), MiniMPF(1.0), MiniMPF(1.0)};
+    const MiniMPF r = dot_product_simd4(a, b);
+    check_same(r, MiniMPF(2.0), "dot_product_simd4({1,1.25,1.5,-1.75},{1,1,1,1})", true);
+    check_double(r.Estimate(), 2.0, "dot_product_simd4({1,1.25,1.5,-1.75},{1,1,1,1}).Estimate()");
+
+    // Two negative products (even count): 1.5 - 1.25 - 1.75 + 1 = -0.5.
+    const std::array<MiniMPF, 4> c{MiniMPF(1.5), MiniMPF(1.25), MiniMPF(1.75), MiniMPF(1.0)};
+    const std::array<MiniMPF, 4> d{MiniMPF(1.0), MiniMPF(-1.0), MiniMPF(-1.0), MiniMPF(1.0)};
+    const MiniMPF s = dot_product_simd4(c, d);
+    check_same(s, MiniMPF(-0.5), "dot_product_simd4({1.5,1.25,1.75,1},{1,-1,-1,1})", true);
+
+    // Exact cancellation to zero.
+    const std::array<MiniMPF, 4> e{MiniMPF(1.5), MiniMPF(1.25), MiniMPF(-1.5), MiniMPF(-1.25)};
+    const MiniMPF z = dot_product_simd4(e, b);
+    ++g_checks;
+    if (!z.IsZero()) {
+        ++g_failures;
+        std::cout << "FAIL dot_product_simd4 cancellation: got " << z.Visu() << ", expected 0\n";
+    }
+
+    std::cout << "dot_product_simd4 reproducer tests done\n";
+}
+
+// Wide mantissas (built from MiniMPZ, not from doubles) with equal exponents:
+// single-limb, so they reach the 128-bit fast path, but their products can
+// be as wide as 128 bits.
+void test_dot_product_simd4_wide_mantissas() {
+    const MiniMPZ max64("18446744073709551615");     // 2^64 - 1 (odd)
+    const MiniMPZ max63("9223372036854775807");      // 2^63 - 1 (odd)
+    const MiniMPZ above63("9223372036854775809");    // 2^63 + 1 (odd)
+    const MiniMPF m64(max64, 0);
+    const MiniMPF m63(max63, 0);
+    const MiniMPF p63(above63, 0);
+    const MiniMPF one(MiniMPZ(1L), 0);
+
+    int failed = 0;
+    // Four products just under 2^128 each: the sum needs 130 bits.
+    failed += check_dot_helpers(std::array<MiniMPF, 4>{m64, m64, m64, m64},
+                                std::array<MiniMPF, 4>{m64, m64, m64, m64},
+                                "4 x (2^64-1)^2", true);
+    failed += check_dot_helpers(std::array<MiniMPF, 4>{m64, m64, m64, -m64},
+                                std::array<MiniMPF, 4>{m64, m64, m64, m64},
+                                "3 x (2^64-1)^2 - (2^64-1)^2", true);
+    failed += check_dot_helpers(std::array<MiniMPF, 4>{m64, -m64, m64, -m64},
+                                std::array<MiniMPF, 4>{m64, m64, m64, m64},
+                                "(2^64-1)^2 alternating signs", true);
+    // Products just below 2^126: four of them still fit in 128 bits.
+    failed += check_dot_helpers(std::array<MiniMPF, 4>{m63, m63, m63, m63},
+                                std::array<MiniMPF, 4>{m63, m63, m63, m63},
+                                "4 x (2^63-1)^2", true);
+    failed += check_dot_helpers(std::array<MiniMPF, 4>{m63, -m63, m63, m63},
+                                std::array<MiniMPF, 4>{m63, m63, -m63, m63},
+                                "(2^63-1)^2 mixed signs", true);
+    // Products just above 2^126.
+    failed += check_dot_helpers(std::array<MiniMPF, 4>{p63, p63, p63, p63},
+                                std::array<MiniMPF, 4>{p63, p63, p63, p63},
+                                "4 x (2^63+1)^2", true);
+    // One wide product next to narrow ones.
+    failed += check_dot_helpers(std::array<MiniMPF, 4>{m64, one, one, one},
+                                std::array<MiniMPF, 4>{-m64, one, one, one},
+                                "-(2^64-1)^2 + 3", true);
+
+    std::cout << "dot_product_simd4 wide-mantissa tests: " << failed << " failure(s)\n";
+}
+
+// A zero MiniMPF whose limb array still holds the digits of an earlier value
+// (_mp_size == 0, stale _mp_d[0]), placed where the 128-bit fast path runs.
+void test_dot_product_simd4_zero_with_stale_limb() {
+    MiniMPF zero(3.0);
+    zero -= MiniMPF(3.0);  // mantissa size 0, exponent 0, old limb left in place
+
+    // 1.0 has exponent -53, so 1.0*1.0 has exponent -106; 1.5*2^-53 has
+    // exponent -106 too, so 0 * (1.5*2^-53) matches and the fast path runs.
+    const MiniMPF small(std::ldexp(1.5, -53));
+    const std::array<MiniMPF, 4> a{MiniMPF(1.0), MiniMPF(1.0), MiniMPF(1.0), zero};
+    const std::array<MiniMPF, 4> b{MiniMPF(1.0), MiniMPF(1.0), MiniMPF(1.0), small};
+
+    ++g_checks;
+    if (!zero.IsZero() || a[3].Exponent() + b[3].Exponent() != a[0].Exponent() + b[0].Exponent()) {
+        ++g_failures;
+        std::cout << "FAIL zero/stale-limb setup no longer reaches the fast path\n";
+    }
+    const int failed = check_dot_helpers(a, b, "1+1+1+0 with stale zero limb", true);
+    std::cout << "dot_product_simd4 zero-operand tests: " << failed << " failure(s)\n";
+}
+
+// Random doubles of mixed signs, each in its own binade: product exponents
+// differ, so both helpers must realign (simd4 falls back to fused).
+void test_dot_products_random_different_exponents() {
+    const int kTrials = 2000;
+    const int kMaxReported = 5;
+    std::uint64_t state = 0x446F7450726F64ULL;  // fixed seed
+
+    int failed = 0;
+    for (int t = 0; t < kTrials; ++t) {
+        // Alternate a narrow and a wide exponent range.
+        const int span = (t % 2 == 0) ? 8 : 300;
+        std::array<MiniMPF, 4> a;
+        std::array<MiniMPF, 4> b;
+        for (std::size_t i = 0; i < 4; ++i) {
+            a[i] = MiniMPF(random_double_in_binade(state, random_int(state, -span, span)));
+            b[i] = MiniMPF(random_double_in_binade(state, random_int(state, -span, span)));
+        }
+        failed += check_dot_helpers(a, b, "random, different exponents (N=4)", failed < kMaxReported);
+
+        // Other lengths for the fused template.
+        std::array<MiniMPF, 2> a2{a[0], a[1]};
+        std::array<MiniMPF, 2> b2{b[0], b[1]};
+        failed += check_dot_helpers(a2, b2, "random, different exponents (N=2)", failed < kMaxReported);
+        std::array<MiniMPF, 3> a3{a[3], a[2], a[1]};
+        std::array<MiniMPF, 3> b3{b[3], b[2], b[1]};
+        failed += check_dot_helpers(a3, b3, "random, different exponents (N=3)", failed < kMaxReported);
+    }
+    std::cout << "Random dot products, different exponents: " << failed << " failure(s) in "
+              << kTrials << " trials\n";
+}
+
+// Random doubles of mixed signs chosen so that every a[i]*b[i] has the same
+// exponent: simd4 takes its 128-bit fast path.
+void test_dot_products_random_equal_exponents() {
+    const int kTrials = 2000;
+    const int kMaxReported = 5;
+    std::uint64_t state = 0x457175616C457870ULL;  // fixed seed
+
+    int failed = 0;
+    int bad_setup = 0;
+    for (int t = 0; t < kTrials; ++t) {
+        const int ka = random_int(state, -200, 200);
+        const int kb = random_int(state, -200, 200);
+        // Even trials: all a in one binade, all b in one binade.
+        // Odd trials: a[i] in binade ka+i, b[i] in binade kb-i (same sums).
+        const int step = (t % 2 == 0) ? 0 : 1;
+        std::array<MiniMPF, 4> a;
+        std::array<MiniMPF, 4> b;
+        for (std::size_t i = 0; i < 4; ++i) {
+            const int di = step * static_cast<int>(i);
+            a[i] = MiniMPF(random_double_in_binade(state, ka + di));
+            b[i] = MiniMPF(random_double_in_binade(state, kb - di));
+        }
+        const int ref = a[0].Exponent() + b[0].Exponent();
+        for (std::size_t i = 1; i < 4; ++i) {
+            if (a[i].Exponent() + b[i].Exponent() != ref) {
+                ++bad_setup;
+            }
+        }
+        failed += check_dot_helpers(a, b, "random, equal exponents", failed < kMaxReported);
+    }
+    ++g_checks;
+    if (bad_setup != 0) {
+        ++g_failures;
+        std::cout << "FAIL equal-exponent generator produced " << bad_setup << " unequal sums\n";
+    }
+    std::cout << "Random dot products, equal exponents: " << failed << " failure(s) in "
+              << kTrials << " trials\n";
+}
+
 } // namespace
 
 int main() {
@@ -244,7 +519,18 @@ int main() {
     test_bounds_non_degenerate();
     test_hash_and_visu();
     test_zero_stability();
+    test_dot_product_fused_reproducer();
+    test_dot_product_simd4_reproducer();
+    test_dot_product_simd4_wide_mantissas();
+    test_dot_product_simd4_zero_with_stale_limb();
+    test_dot_products_random_different_exponents();
+    test_dot_products_random_equal_exponents();
 
+    if (g_failures != 0) {
+        std::cout << "\nMiniMPF tests FAILED: " << g_failures << " of " << g_checks
+                  << " counted checks\n";
+        return 1;
+    }
     std::cout << "\nAll MiniMPF tests passed!\n";
     return 0;
 }
