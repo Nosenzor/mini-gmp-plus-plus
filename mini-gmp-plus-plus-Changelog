@@ -1,3 +1,44 @@
+2026-12-17: Romain Nosenzo <romain@h3d.ai> (with Claude)
+	Two correctness fixes in the MiniMPF dot-product helpers, neither of
+	which was covered by any test.  No API or ABI change.
+	* MiniMPF.hpp (dot_product_fused): exponents were aligned backwards.
+	With value = M * 2^E, adding two terms means shifting the mantissa
+	with the larger exponent left by the difference and keeping the
+	smaller exponent; the loop shifted the other operand, so any two
+	products with different exponents summed to a wrong value (2*1 + 1*1
+	gave 6).  dot_product_simd4 falls back to this function whenever its
+	product exponents differ, so it returned the same wrong values.  The
+	shift is now done in place, which also drops two temporaries.
+	* MiniMPF.hpp (dot_product_simd4): the 128-bit fast path summed the
+	magnitudes of the four products and negated the total if an odd
+	number were negative, which is right only when all products share one
+	sign (1 + 1.25 + 1.5 - 1.75 gave -5.5).  Positive and negative
+	products are now summed separately and subtracted.  The path checked
+	only that mantissas were single-limb (up to 64 bits) while assuming
+	the 54 bits of a double, so four products of wide mantissas overflowed
+	128 bits; each product must now be below 2^126, else the fused version
+	is used.  Two more fast-path defects are fixed: the limb of a zero
+	operand was read although _mp_size was 0, and it can still hold an
+	earlier value, which was then added in; and the result was written
+	straight into _mp_d[0..1] without reserving room, which writes into
+	mini-gmp's read-only dummy limb under MINI_GMP_PLUS_NO_BUFF (crash) and
+	past the buffer with MINI_GMP_PLUS_BUFF_SIZE=1.  Zero operands are now
+	skipped and the result goes through mpz_limbs_write/mpz_limbs_finish.
+	* tests/test_MiniMPF.cpp: new tests checking dot_product_fused<N>
+	(N = 2, 3, 4) and dot_product_simd4 for exact equality with the
+	operator chain a[0]*b[0] + ... + a[N-1]*b[N-1]: 2000 random mixed-sign
+	inputs with differing exponents (narrow and wide ranges), 2000 with
+	equal product exponents (the 128-bit fast path), both reproducers,
+	cancellation to zero, 63- and 64-bit mantissas either side of the 2^126
+	limit, and a zero operand with a stale limb.  Inputs come from
+	splitmix64 with fixed seeds.  Checks are counted and returned as the
+	exit code, so the test also fails in Release (NDEBUG) builds.
+	* tests/test_MiniMPF.cpp: test_default_and_sign compared Sign() with
+	ZERO, POSITIVE and NEGATIVE, which nothing defines, so the file only
+	compiled when NDEBUG removed the asserts (the Release presets); Debug
+	builds and builds with no build type failed.  It now compares with 0,
+	1 and -1, the values Sign() returns.
+
 2026-10-01: Romain Nosenzo <romain@h3d.ai> (with Claude)
 	Release 1.1.1.  One bugfix; no API, ABI, or packaging changes.
 	* MiniMPF.hpp: MiniMPF(double) no longer converts the 53-bit mantissa
