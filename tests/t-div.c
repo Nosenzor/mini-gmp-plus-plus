@@ -36,7 +36,7 @@ void
 testmain (int argc, char **argv)
 {
   unsigned i;
-  mpz_t a, b, q, r, rq, rr;
+  mpz_t a, b, q, r, rq, rr, n;
   int div_p;
 
   mpz_init (a);
@@ -45,6 +45,7 @@ testmain (int argc, char **argv)
   mpz_init (q);
   mpz_init (rr);
   mpz_init (rq);
+  mpz_init (n);
 
   for (i = 0; i < COUNT; i++)
     {
@@ -116,6 +117,22 @@ testmain (int argc, char **argv)
 	      dump ("r   ", r);
 	      dump ("rref", rr);
 	      abort ();
+	    }
+
+	  if (j == 2)		/* truncation: n = a - r = q * b exactly */
+	    {
+	      mpz_sub (n, a, rr);
+	      mpz_set_si (q, 9);
+	      mpz_divexact (q, n, b);
+	      if (mpz_cmp (q, rq))
+		{
+		  fprintf (stderr, "mpz_divexact failed:\n");
+		  dump ("n", n);
+		  dump ("b", b);
+		  dump ("q   ", q);
+		  dump ("qref", rq);
+		  abort ();
+		}
 	    }
 
 	  if (j == 0)		/* do this once, not for all roundings */
@@ -246,6 +263,31 @@ testmain (int argc, char **argv)
 		      abort ();
 		    }
 		}
+
+	      if (j == 2)	/* truncation: n = a - r = q * b exactly */
+		{
+		  mpz_sub (n, a, rr);
+		  mpz_set_si (q, -4);
+		  mpz_divexact_ui (q, n, mpz_get_ui (b));
+		  if (mpz_cmp (q, rq))
+		    {
+		      fprintf (stderr, "mpz_divexact_ui failed:\n");
+		      dump ("n", n);
+		      dump ("b", b);
+		      dump ("q   ", q);
+		      dump ("qref", rq);
+		      abort ();
+		    }
+		  mpz_divexact_ui (n, n, mpz_get_ui (b));	/* in place */
+		  if (mpz_cmp (n, rq))
+		    {
+		      fprintf (stderr, "mpz_divexact_ui in place failed:\n");
+		      dump ("b", b);
+		      dump ("q   ", n);
+		      dump ("qref", rq);
+		      abort ();
+		    }
+		}
 	    }
 	}
     }
@@ -255,4 +297,5 @@ testmain (int argc, char **argv)
   mpz_clear (q);
   mpz_clear (rr);
   mpz_clear (rq);
+  mpz_clear (n);
 }

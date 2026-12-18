@@ -173,6 +173,26 @@
       }
     },
     {
+      "name": "asan-ubsan-nobuff",
+      "displayName": "ASan + UBSan (SIMD, no mpz stack buffer)",
+      "description": "ASan + UBSan (SIMD) with the mpz stack buffer disabled (MINI_GMP_PLUS_NO_BUFF): upstream mini-gmp storage",
+      "inherits": "asan-ubsan",
+      "cacheVariables": {
+        "CMAKE_CXX_FLAGS": "-DMINI_GMP_PLUS_NO_BUFF -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined -g",
+        "CMAKE_C_FLAGS": "-DMINI_GMP_PLUS_NO_BUFF -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined -g"
+      }
+    },
+    {
+      "name": "asan-ubsan-buff1",
+      "displayName": "ASan + UBSan (SIMD, 1-limb mpz stack buffer)",
+      "description": "ASan + UBSan (SIMD) with a one-limb mpz stack buffer (MINI_GMP_PLUS_BUFF_SIZE=1), so most values move between buffer and heap",
+      "inherits": "asan-ubsan",
+      "cacheVariables": {
+        "CMAKE_CXX_FLAGS": "-DMINI_GMP_PLUS_BUFF_SIZE=1 -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined -g",
+        "CMAKE_C_FLAGS": "-DMINI_GMP_PLUS_BUFF_SIZE=1 -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined -g"
+      }
+    },
+    {
       "name": "tsan-nosimd",
       "displayName": "TSan (no SIMD)",
       "description": "RelWithDebInfo build with ThreadSanitizer, no SIMD (mutually exclusive with ASan/LSan)",
@@ -271,6 +291,16 @@
       "displayName": "Build ASan + UBSan (no SIMD)"
     },
     {
+      "name": "asan-ubsan-nobuff",
+      "configurePreset": "asan-ubsan-nobuff",
+      "displayName": "Build ASan + UBSan (SIMD, no mpz stack buffer)"
+    },
+    {
+      "name": "asan-ubsan-buff1",
+      "configurePreset": "asan-ubsan-buff1",
+      "displayName": "Build ASan + UBSan (SIMD, 1-limb mpz stack buffer)"
+    },
+    {
       "name": "tsan-nosimd",
       "configurePreset": "tsan-nosimd",
       "displayName": "Build TSan (no SIMD)"
@@ -325,6 +355,14 @@
     {
       "name": "asan-ubsan-nosimd",
       "configurePreset": "asan-ubsan-nosimd"
+    },
+    {
+      "name": "asan-ubsan-nobuff",
+      "configurePreset": "asan-ubsan-nobuff"
+    },
+    {
+      "name": "asan-ubsan-buff1",
+      "configurePreset": "asan-ubsan-buff1"
     },
     {
       "name": "tsan-nosimd",

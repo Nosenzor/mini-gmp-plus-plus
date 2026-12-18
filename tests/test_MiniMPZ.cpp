@@ -2,11 +2,20 @@
 // Created by Romain Nosenzo on 21/11/2025.
 //
 // test_MiniMPZ.cpp
+
+// The checks in this file are assert()-based.  CI builds Release and
+// RelWithDebInfo, which define NDEBUG and would compile them all away, so
+// keep assert() active whatever the build type.  Must precede every include.
+#undef NDEBUG
+
 #include "../MiniMPZ.hpp"
 #include "geometry_workloads.hpp"
 #include <iostream>
 #include <cassert>
 #include <limits>
+#include <sstream>
+#include <stdexcept>
+#include <string>
 #include <vector>
 
 void test_construction() {
@@ -407,6 +416,112 @@ void test_move_semantics_with_local_buffer() {
     std::cout << "Move semantics tests passed\n";
 }
 
+void test_string_bases() {
+    // Parsing in bases other than 10 (expected values computed independently).
+    assert(MiniMPZ("ff", 16) == MiniMPZ(255L));
+    assert(MiniMPZ("FF", 16) == MiniMPZ(255L));  // case-insensitive up to base 36
+    assert(MiniMPZ("-101010", 2) == MiniMPZ(-42L));
+    assert(MiniMPZ("777", 8) == MiniMPZ(511L));
+    assert(MiniMPZ("zz", 36) == MiniMPZ(1295L));
+    assert(MiniMPZ("Zz", 62) == MiniMPZ(2231L));  // above 36: A-Z = 10..35, a-z = 36..61
+    assert(MiniMPZ("1 000 000") == MiniMPZ(1000000L));  // whitespace is ignored, as in GMP
+    assert(MiniMPZ(std::string("7fffffffffffffffffff"), 16) == MiniMPZ("604462909807314587353087"));
+
+    // Base 0 picks the base from the prefix.
+    assert(MiniMPZ("0x1f", 0) == MiniMPZ(31L));
+    assert(MiniMPZ("0X1F", 0) == MiniMPZ(31L));
+    assert(MiniMPZ("-0b101", 0) == MiniMPZ(-5L));
+    assert(MiniMPZ("017", 0) == MiniMPZ(15L));
+    assert(MiniMPZ("17", 0) == MiniMPZ(17L));
+
+    // to_string in other bases: lowercase for 2..36, uppercase for -2..-36,
+    // 0-9A-Za-z above 36; 0, 1 and -1 mean base 10.
+    const MiniMPZ big("123456789012345678901234567890");
+    assert(big.to_string(16) == "18ee90ff6c373e0ee4e3f0ad2");
+    assert((-big).to_string(-16) == "-18EE90FF6C373E0EE4E3F0AD2");
+    assert(big.to_string(2) ==
+           "1100011101110100100001111111101101100001101110011111000001110111001001110001111110000101011010010");
+    assert(big.to_string(36) == "byw97um9s91dlz68tsi");
+    assert(big.to_string(37) == "7BGMYAKIWFO6IXRaGX0");
+    assert(big.to_string(62) == "2aYls9bkamJJSwhr0");
+    assert(big.to_string(0) == big.to_string());
+    assert(MiniMPZ(0L).to_string(16) == "0");
+
+    // Round trip in every base, for a multi-limb value of each sign.
+    for (int base = 2; base <= 62; ++base) {
+        assert(MiniMPZ(big.to_string(base), base) == big);
+        assert(MiniMPZ((-big).to_string(base), base) == -big);
+    }
+    for (int base = -36; base <= -2; ++base) {
+        assert(MiniMPZ(big.to_string(base), -base) == big);
+    }
+
+    std::cout << "String base tests passed\n";
+}
+
+bool throws_invalid_argument(const char* str, int base) {
+    try {
+        MiniMPZ value(str, base);
+        (void)value;
+    } catch (const std::invalid_argument&) {
+        return true;
+    }
+    return false;
+}
+
+bool to_string_throws_invalid_argument(const MiniMPZ& value, int base) {
+    try {
+        (void)value.to_string(base);
+    } catch (const std::invalid_argument&) {
+        return true;
+    }
+    return false;
+}
+
+void test_invalid_input_throws() {
+    // Strings that are not numbers in the given base.
+    assert(throws_invalid_argument("", 10));
+    assert(throws_invalid_argument("   ", 10));
+    assert(throws_invalid_argument("-", 10));
+    assert(throws_invalid_argument("--1", 10));
+    assert(throws_invalid_argument("12a", 10));
+    assert(throws_invalid_argument("1.5", 10));
+    assert(throws_invalid_argument("2", 2));
+    assert(throws_invalid_argument("g", 16));
+    assert(throws_invalid_argument("0x", 0));
+    assert(throws_invalid_argument("0b2", 0));
+    assert(throws_invalid_argument("09", 0));  // leading 0: octal
+    bool string_overload_throws = false;
+    try {
+        MiniMPZ value(std::string("not a number"));
+        (void)value;
+    } catch (const std::invalid_argument&) {
+        string_overload_throws = true;
+    }
+    assert(string_overload_throws);
+
+    // Bases mini-gmp does not support (valid: 0 and 2..62 for parsing,
+    // 2..62 and -2..-36 for output) are rejected rather than undefined.
+    assert(throws_invalid_argument("1", 1));
+    assert(throws_invalid_argument("1", -10));
+    assert(throws_invalid_argument("1", 63));
+    const MiniMPZ value(12345L);
+    assert(to_string_throws_invalid_argument(value, 63));
+    assert(to_string_throws_invalid_argument(value, -37));
+    assert(!to_string_throws_invalid_argument(value, 62));
+    assert(!to_string_throws_invalid_argument(value, -36));
+
+    std::cout << "Invalid input tests passed\n";
+}
+
+void test_stream_output() {
+    std::ostringstream os;
+    os << MiniMPZ("-12345678901234567890123") << ' ' << MiniMPZ(0L) << ' ' << MiniMPZ(42L);
+    assert(os.str() == "-12345678901234567890123 0 42");
+
+    std::cout << "Stream output tests passed\n";
+}
+
 int main() {
     try {
         test_construction();
@@ -423,6 +538,9 @@ int main() {
         test_sqrt_and_gcd_workloads();
         test_addmul_submul_fast_path();
         test_move_semantics_with_local_buffer();
+        test_string_bases();
+        test_invalid_input_throws();
+        test_stream_output();
 
         std::cout << "\nAll tests passed!\n";
     } catch (const std::exception& e) {

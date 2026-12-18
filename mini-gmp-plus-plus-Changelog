@@ -1,3 +1,52 @@
+2026-12-18: Romain Nosenzo <romain@h3d.ai> (with Claude)
+	Test-suite gaps, plus one behaviour change in MiniMPZ: unsupported
+	bases now throw instead of being undefined.  No ABI change.
+	* tests/test_MiniMPZ.cpp, tests/test_MiniMPF.cpp,
+	tests/test_MiniMPF_stress.cpp: their checks are assert()-based, and
+	every CI configuration (Release, and RelWithDebInfo for the
+	sanitizers) defines NDEBUG, so about 200 checks compiled to nothing:
+	a test with a wrong expected value still passed.  Each file now
+	starts with #undef NDEBUG.
+	* MiniMPZ.hpp: the string constructor rejects a base other than 0 or
+	2..62 with std::invalid_argument.  mini-gmp only assert()s the base,
+	so Release builds parsed with a meaningless base.  to_string() throws
+	std::invalid_argument when mpz_get_str returns NULL (base outside
+	2..62 and -2..-36) instead of building a std::string from a null
+	pointer (std::logic_error with libstdc++, undefined elsewhere).
+	* tests/test_MiniMPZ.cpp: new tests for strings in other bases
+	(parsing, output in bases 2..62 and -2..-36, round trips, base-0
+	prefixes), invalid strings and bases throwing std::invalid_argument,
+	and operator<<.
+	* tests/t-div.c: tests mpz_divexact_ui, which no test and no library
+	code called, and mpz_divexact on random operands (it had one fixed
+	case in t-comb.c).  n = a - r from a truncating division is an exact
+	multiple of b, so both must return the reference quotient, also in
+	place.
+	* tests/t-comb.c: mfac_smallexaustive tests mpz_mfac_uiui for
+	m = 0..9 against the product n (n-m) (n-2m) ...; only m = 1 and 2
+	were reached before, through mpz_fac_ui and mpz_2fac_ui.  m = 0 and
+	m = ULONG_MAX give n (1 for n = 0), as in GMP: mini-gmp matches GMP
+	6.3 for all n < 120 and m < 12.
+	* tests/test_simd_compatibility.cpp: random inputs come from a
+	fixed-seed splitmix64 instead of rand() seeded from the clock, so a
+	failure can be reproduced; another seed can be passed as argv[1].
+	tests/debug_simd_test.cpp: dropped clock seeding it never used.
+	* tests/test_MiniMPF_stress.cpp: std::uniform_*_distribution replaced
+	by portable mappings of std::mt19937 output (libstdc++, libc++ and
+	the MSVC STL produce different values from the same engine), and
+	each mantissa/exponent pair drawn in two statements (the evaluation
+	order of function arguments is unspecified).  Every platform now
+	tests the same inputs.
+	* CMakePresets.json, .github/workflows/build.yml: new presets
+	asan-ubsan-nobuff (MINI_GMP_PLUS_NO_BUFF) and asan-ubsan-buff1
+	(MINI_GMP_PLUS_BUFF_SIZE=1), run by the CI sanitize job.  Only the
+	default 5-limb stack buffer was tested before; the dot_product_simd4
+	crash fixed on 2026-12-17 only showed up without the buffer, and the
+	no-buffer preset catches it.
+	* test_simd_compatibility/CMakeLists.txt: removed.  Nothing built it,
+	and it named sources that are not in that directory; the test is
+	built from tests/CMakeLists.txt.
+
 2026-12-17: Romain Nosenzo <romain@h3d.ai> (with Claude)
 	Two correctness fixes in the MiniMPF dot-product helpers, neither of
 	which was covered by any test.  No API or ABI change.

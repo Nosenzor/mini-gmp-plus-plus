@@ -1,3 +1,8 @@
+// Most checks in this file are assert()-based.  CI builds Release and
+// RelWithDebInfo, which define NDEBUG and would compile them all away, so
+// keep assert() active whatever the build type.  Must precede every include.
+#undef NDEBUG
+
 #include "../MiniMPF.hpp"
 
 #include <array>

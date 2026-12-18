@@ -5,8 +5,8 @@
 #include "test_nonsimd_wrappers.h"
 #include <iostream>
 #include <vector>
+#include <cstdint>
 #include <cstdlib>
-#include <ctime>
 #include <cstring>
 #include <cassert>
 
@@ -15,13 +15,27 @@ const int TEST_ITERATIONS = 100;
 const int MAX_SIZE = 50;
 const mp_limb_t MAX_LIMB = 0xFFFFFFFFFFFFFFFFULL;
 
-// Random number generator
+// Random number generator: splitmix64 from a fixed seed, so every run on
+// every platform tests the same inputs and a failure can be reproduced.
+// (rand() differs between C libraries, and the seed used to be the clock.)
+// A different seed can be passed as the first command-line argument.
+const std::uint64_t DEFAULT_SEED = 0x53494D44436F6D70ULL;
+std::uint64_t g_rng_state = DEFAULT_SEED;
+
+std::uint64_t next_random() {
+    std::uint64_t z = (g_rng_state += 0x9E3779B97F4A7C15ULL);
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+    return z ^ (z >> 31);
+}
+
 mp_limb_t random_limb() {
-    mp_limb_t val = 0;
-    for (int i = 0; i < 8; i++) {
-        val = (val << 8) | (rand() % 256);
-    }
-    return val;
+    return static_cast<mp_limb_t>(next_random());
+}
+
+// Uniform in [0, n) (modulo bias is negligible for these small n).
+int random_below(std::uint64_t n) {
+    return static_cast<int>(next_random() % n);
 }
 
 // Test helper functions
@@ -42,7 +56,7 @@ bool test_mpn_copyi() {
     std::vector<mp_limb_t> dst_nonsimd(MAX_SIZE);
     
     for (int i = 0; i < TEST_ITERATIONS; i++) {
-        int size = 1 + rand() % MAX_SIZE;
+        int size = 1 + random_below(MAX_SIZE);
         
         // Fill source with random data
         for (int j = 0; j < size; j++) {
@@ -69,7 +83,7 @@ bool test_mpn_copyd() {
     std::vector<mp_limb_t> dst_nonsimd(MAX_SIZE);
     
     for (int i = 0; i < TEST_ITERATIONS; i++) {
-        int size = 1 + rand() % MAX_SIZE;
+        int size = 1 + random_below(MAX_SIZE);
         
         // Fill source with random data
         for (int j = 0; j < size; j++) {
@@ -95,7 +109,7 @@ bool test_mpn_zero() {
     std::vector<mp_limb_t> dst_nonsimd(MAX_SIZE);
     
     for (int i = 0; i < TEST_ITERATIONS; i++) {
-        int size = 1 + rand() % MAX_SIZE;
+        int size = 1 + random_below(MAX_SIZE);
         
         // Test SIMD version
         mpn_zero(dst_simd.data(), size);
@@ -117,7 +131,7 @@ bool test_mpn_com() {
     std::vector<mp_limb_t> dst_nonsimd(MAX_SIZE);
     
     for (int i = 0; i < TEST_ITERATIONS; i++) {
-        int size = 1 + rand() % MAX_SIZE;
+        int size = 1 + random_below(MAX_SIZE);
         
         // Fill source with random data
         for (int j = 0; j < size; j++) {
@@ -143,7 +157,7 @@ bool test_mpn_cmp() {
     std::vector<mp_limb_t> b(MAX_SIZE);
     
     for (int i = 0; i < TEST_ITERATIONS; i++) {
-        int size = 1 + rand() % MAX_SIZE;
+        int size = 1 + random_below(MAX_SIZE);
         
         // Fill arrays with random data
         for (int j = 0; j < size; j++) {
@@ -174,7 +188,7 @@ bool test_mpn_add_n() {
     std::vector<mp_limb_t> dst_nonsimd(MAX_SIZE);
     
     for (int i = 0; i < TEST_ITERATIONS; i++) {
-        int size = 1 + rand() % MAX_SIZE;
+        int size = 1 + random_below(MAX_SIZE);
         
         // Fill arrays with random data
         for (int j = 0; j < size; j++) {
@@ -204,7 +218,7 @@ bool test_mpn_sub_n() {
     std::vector<mp_limb_t> dst_nonsimd(MAX_SIZE);
     
     for (int i = 0; i < TEST_ITERATIONS; i++) {
-        int size = 1 + rand() % MAX_SIZE;
+        int size = 1 + random_below(MAX_SIZE);
         
         // Fill arrays with random data
         for (int j = 0; j < size; j++) {
@@ -233,8 +247,8 @@ bool test_mpn_lshift() {
     std::vector<mp_limb_t> dst_nonsimd(MAX_SIZE);
     
     for (int i = 0; i < TEST_ITERATIONS; i++) {
-        int size = 1 + rand() % MAX_SIZE;
-        unsigned int shift = 1 + rand() % (sizeof(mp_limb_t) * 8 - 1);
+        int size = 1 + random_below(MAX_SIZE);
+        unsigned int shift = 1 + random_below(sizeof(mp_limb_t) * 8 - 1);
         
         // Fill source with random data
         for (int j = 0; j < size; j++) {
@@ -262,8 +276,8 @@ bool test_mpn_rshift() {
     std::vector<mp_limb_t> dst_nonsimd(MAX_SIZE);
     
     for (int i = 0; i < TEST_ITERATIONS; i++) {
-        int size = 1 + rand() % MAX_SIZE;
-        unsigned int shift = 1 + rand() % (sizeof(mp_limb_t) * 8 - 1);
+        int size = 1 + random_below(MAX_SIZE);
+        unsigned int shift = 1 + random_below(sizeof(mp_limb_t) * 8 - 1);
         
         // Fill source with random data
         for (int j = 0; j < size; j++) {
@@ -291,9 +305,9 @@ bool test_mpn_shift_overlap() {
     std::vector<mp_limb_t> nonsimd(MAX_SIZE + 1);
 
     for (int i = 0; i < TEST_ITERATIONS; i++) {
-        int size = 1 + rand() % (MAX_SIZE - 1);
+        int size = 1 + random_below(MAX_SIZE - 1);
         int buffer_size = size + 1;
-        unsigned int shift = 1 + rand() % (sizeof(mp_limb_t) * 8 - 1);
+        unsigned int shift = 1 + random_below(sizeof(mp_limb_t) * 8 - 1);
 
         for (int j = 0; j < buffer_size; j++) {
             seed[j] = random_limb();
@@ -343,7 +357,7 @@ bool test_mpn_popcount() {
     std::vector<mp_limb_t> src(MAX_SIZE);
     
     for (int i = 0; i < TEST_ITERATIONS; i++) {
-        int size = 1 + rand() % MAX_SIZE;
+        int size = 1 + random_below(MAX_SIZE);
         
         // Fill source with random data
         for (int j = 0; j < size; j++) {
@@ -371,7 +385,7 @@ bool test_mpn_hamdist() {
     std::vector<mp_limb_t> b(MAX_SIZE);
     
     for (int i = 0; i < TEST_ITERATIONS; i++) {
-        int size = 1 + rand() % MAX_SIZE;
+        int size = 1 + random_below(MAX_SIZE);
         
         // Fill arrays with random data
         for (int j = 0; j < size; j++) {
@@ -402,7 +416,7 @@ bool test_mpn_and_n() {
     std::vector<mp_limb_t> dst_nonsimd(MAX_SIZE);
     
     for (int i = 0; i < TEST_ITERATIONS; i++) {
-        int size = 1 + rand() % MAX_SIZE;
+        int size = 1 + random_below(MAX_SIZE);
         
         // Fill arrays with random data
         for (int j = 0; j < size; j++) {
@@ -431,7 +445,7 @@ bool test_mpn_ior_n() {
     std::vector<mp_limb_t> dst_nonsimd(MAX_SIZE);
     
     for (int i = 0; i < TEST_ITERATIONS; i++) {
-        int size = 1 + rand() % MAX_SIZE;
+        int size = 1 + random_below(MAX_SIZE);
         
         // Fill arrays with random data
         for (int j = 0; j < size; j++) {
@@ -460,7 +474,7 @@ bool test_mpn_xor_n() {
     std::vector<mp_limb_t> dst_nonsimd(MAX_SIZE);
     
     for (int i = 0; i < TEST_ITERATIONS; i++) {
-        int size = 1 + rand() % MAX_SIZE;
+        int size = 1 + random_below(MAX_SIZE);
         
         // Fill arrays with random data
         for (int j = 0; j < size; j++) {
@@ -486,7 +500,7 @@ bool test_mpn_zero_p() {
     std::vector<mp_limb_t> src(MAX_SIZE);
     
     for (int i = 0; i < TEST_ITERATIONS; i++) {
-        int size = 1 + rand() % MAX_SIZE;
+        int size = 1 + random_below(MAX_SIZE);
         
         // Fill source with random data
         for (int j = 0; j < size; j++) {
@@ -509,9 +523,12 @@ bool test_mpn_zero_p() {
     return true;
 }
 
-int main() {
-    srand(time(0));
-    
+int main(int argc, char** argv) {
+    if (argc > 1) {
+        g_rng_state = std::strtoull(argv[1], nullptr, 0);
+    }
+    std::cout << "Random seed: 0x" << std::hex << g_rng_state << std::dec << std::endl;
+
     std::cout << "Testing SIMD vs non-SIMD function compatibility..." << std::endl;
     
     bool all_passed = true;
