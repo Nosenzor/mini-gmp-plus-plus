@@ -1,7 +1,7 @@
 2026-12-18: Romain Nosenzo <romain@h3d.ai> (with Claude)
-	Differential fuzzing against GMP, run in CI, and the eleven bugs it
-	found.  Results change only where they were wrong or differed from
-	GMP; no API or ABI change.
+	Differential fuzzing against GMP, run in CI, and the eleven bugs and
+	one deliberate upstream difference it found.  Results change only
+	where they were wrong or differed from GMP; no API or ABI change.
 	* fuzz/: four libFuzzer targets (CMake option
 	MINI_GMP_PLUS_BUILD_FUZZERS, presets fuzz and fuzz-nosimd: clang
 	with ASan and UBSan).  fuzz_mpz, fuzz_str and fuzz_mpq run random
@@ -33,8 +33,12 @@
 	symmetrically); GMP's manual specifies sgn(u).
 	* mini-gmp.c (mpz_set_str): white space between the sign and the
 	digits was accepted ("- 1"), and in base 0 "- 012" read as decimal;
-	GMP rejects it.  mpq_set_str follows, and MiniMPZ("- 5") now throws
-	std::invalid_argument.
+	GMP rejects it.  And in base 0 a "0x" or "0b" prefix with no digits
+	after it (alone, or followed only by white space) now reads as 0, as
+	in GMP; upstream mini-gmp rejected it on purpose, and tests/t-str.c
+	now expects GMP's result.  mpq_set_str follows.  MiniMPZ("- 5") now
+	throws std::invalid_argument, and MiniMPZ("0x", 0) is 0 instead of
+	throwing.
 	* mini-gmp.c (mpz_mul, mpz_mul_ui, stack buffer): the overlap test
 	sized operands by _mp_alloc, which is 0 for a read-only view, so
 	mpq_sub (r, a, r) (which passes a view of r) wrote over the limbs it
@@ -50,15 +54,12 @@
 	gave infinity even for values inside it (2^1000 + 2^-100); the
 	mantissa is truncated to 64 bits first.
 	* tests/t-div.c, t-import.c, t-limbs.c, t-gcd.c, t-str.c,
-	t-mpq_addsub.c, t-mpq_double.c, test_MiniMPF.cpp: a regression test
-	for each fix, each seen failing before it (t-import only with clang's
-	UBSan, which reports the out-of-range pointers; GCC's does not).  t-gcd now checks the
+	t-mpq_str.c, t-mpq_addsub.c, t-mpq_double.c, test_MiniMPZ.cpp,
+	test_MiniMPF.cpp: a regression test for each fix, each seen failing
+	before it (t-import only with clang's UBSan, which reports the
+	out-of-range pointers; GCC's does not).  t-gcd now checks the
 	exact gcdext cofactors the GMP manual defines for every pair in
 	[-70, 70]^2, also scaled to several limbs.
-	* Not fixed, pending a decision: in base 0 GMP accepts a bare "0x"
-	or "0b" prefix with no digits as 0, which mini-gmp rejects (upstream
-	mini-gmp's tests require the rejection).  fuzz_str tolerates only
-	this difference.
 
 2026-12-18: Romain Nosenzo <romain@h3d.ai> (with Claude)
 	Test-suite gaps, plus one behaviour change in MiniMPZ: unsupported

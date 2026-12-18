@@ -13,7 +13,6 @@
 #include "fz_common.h"
 #include "str_side.h"
 
-#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -22,45 +21,6 @@
 #define FZ_STR_MAX 1000
 
 static fz_int vm_, vg_, nm_, ng_, dm_, dg_, back_;
-
-/* Known parser difference, PENDING THE OWNER'S DECISION (see
-   fuzz/README.md, "Known differences").  It is an accept/reject difference
-   only; whenever both libraries accept a string, the values must agree.
-   To make the fuzzer strict, return NULL from known_difference.
-
-   B. Base 0, a bare "0x" / "0b" prefix with no digits ("0x", "-0b "):
-      GMP accepts it as 0; mini-gmp rejects it (upstream mini-gmp's own
-      tests/t-str.c requires the rejection).
-
-   A string part is the whole mpz string, or the numerator or denominator
-   side of an mpq string.  */
-static int
-part_is_bare_prefix (const char *p, const char *end)
-{
-  while (p < end && isspace ((unsigned char) *p))
-    p++;
-  if (p < end && *p == '-')
-    p++;
-  if (!(p + 1 < end && p[0] == '0' && strchr ("xXbB", p[1])))
-    return 0;
-  for (p += 2; p < end; p++)
-    if (!isspace ((unsigned char) *p))
-      return 0;
-  return 1;
-}
-
-static const char *
-known_difference (const char *s, int base, int is_mpq, int rm, int rg)
-{
-  const char *end = s + strlen (s);
-  const char *slash = is_mpq ? strchr (s, '/') : NULL;
-  const char *mid = slash ? slash : end;
-  if (rm != 0 && rg == 0 && base == 0
-      && (part_is_bare_prefix (s, mid)
-	  || (slash && part_is_bare_prefix (slash + 1, end))))
-    return "B: bare 0x/0b prefix in base 0";
-  return NULL;
-}
 
 static void
 print_str (const char *label, const char *s)
@@ -90,8 +50,6 @@ check_mpz (const char *s, int base, const int *out_bases)
   int i;
   int rm = mini_str_mpz (s, base, &vm_);
   int rg = gmp_str_mpz (s, base, &vg_);
-  if (known_difference (s, base, 0, rm, rg))
-    return;
   if (rm != rg)
     {
       fail ("mpz_set_str accept/reject differs", s, base);
@@ -149,8 +107,6 @@ check_mpq (const char *s, int base, const int *out_bases)
   int i;
   int rm = mini_str_mpq (s, base, &nm_, &dm_);
   int rg = gmp_str_mpq (s, base, &ng_, &dg_);
-  if (known_difference (s, base, 1, rm, rg))
-    return;
   if (rm != rg)
     {
       fail ("mpq_set_str accept/reject differs", s, base);

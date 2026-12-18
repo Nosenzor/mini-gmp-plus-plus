@@ -93,12 +93,11 @@ input breaks a documented precondition (mpq functions need canonical
 operands), the op skips the input or makes both sides agree first; most of
 these cases say why in a comment.
 
-### Known differences (tolerated, pending a decision)
+### Known differences
 
-`fuzz_str` tolerates exactly one difference, in `known_difference()`.  In
-base 0 GMP accepts a bare `0x`/`0b` prefix with no digits (`"0x"`, `"-0b "`)
-as 0; mini-gmp rejects it, as upstream mini-gmp's own `tests/t-str.c`
-requires.  To make the target strict, make `known_difference()` return NULL.
+None are tolerated: every difference from GMP fails the target.  The one
+found so far that upstream mini-gmp makes on purpose (in base 0 it rejected
+a bare `0x`/`0b` prefix, which GMP reads as 0) was changed to match GMP.
 
 ## Adding an operation
 
