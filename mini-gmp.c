@@ -2941,7 +2941,9 @@ mini_gmp_acc_add (mp_ptr acc, mp_size_t accn, mp_srcptr tp, mp_size_t tn)
    each term costing just one mpn_mul and one mpn_add, with no sign
    comparison — and reconciled by a single subtraction at the end.  That
    replaces the per-term sign dispatch, magnitude comparison, normalization
-   and reallocation of an mpz_addmul chain.  r may alias any input.  */
+   and reallocation of an mpz_addmul chain.  When every operand is a single
+   limb, the terms are instead summed in a three-limb register accumulator.
+   r may alias any input.  */
 MINI_GMP_NO_STACK_PROTECTOR
 void
 mpz_dot_product (mpz_t r, size_t n, const mpz_srcptr *u, const mpz_srcptr *v)
@@ -2952,16 +2954,78 @@ mpz_dot_product (mpz_t r, size_t n, const mpz_srcptr *u, const mpz_srcptr *v)
   mp_size_t pn = 0, nn = 0;
   size_t i;
   int cmp;
-  mp_size_t rn;
+  mp_size_t rn, smax;
   mp_ptr rp;
 
-  /* Validate up front so the accumulation loop needs no size checks. */
+  /* Validate up front so the accumulation loop needs no size checks.  The
+     largest product size bounds every term; keeping it with a branch-free
+     max adds no per-term branch to the multi-limb path. */
   if (n > MINI_GMP_DOT_TERMS)
     goto generic;
+  smax = 0;
   for (i = 0; i < n; i++)
-    if (GMP_ABS (u[i]->_mp_size) + GMP_ABS (v[i]->_mp_size)
-	> MINI_GMP_FUSED_LIMBS)
-      goto generic;
+    {
+      mp_size_t s = GMP_ABS (u[i]->_mp_size) + GMP_ABS (v[i]->_mp_size);
+      smax = s > smax ? s : smax;
+    }
+  if (smax > MINI_GMP_FUSED_LIMBS)
+    goto generic;
+
+  /* smax <= 2: every term has a zero operand (skipped below) or two
+     single-limb operands. */
+  if (smax <= 2)
+    {
+      /* Sum the two-limb products in a three-limb two's complement
+	 accumulator (a2:a1:a0), a negative term being added as its
+	 complement plus one.  |sum| < MINI_GMP_DOT_TERMS * B^2 < B^3 / 2,
+	 so it cannot overflow.  Every operand is read before r is written,
+	 preserving aliasing. */
+      mp_limb_t a0 = 0, a1 = 0, a2 = 0, z0, z1;
+      int negative;
+
+      for (i = 0; i < n; i++)
+	{
+	  mp_limb_t t1, t0, m, c;
+
+	  if (u[i]->_mp_size == 0 || v[i]->_mp_size == 0)
+	    continue;
+	  gmp_umul_ppmm (t1, t0, u[i]->_mp_d[0], v[i]->_mp_d[0]);
+	  /* m is all ones for a negative term, zero otherwise. */
+	  m = -(mp_limb_t) ((u[i]->_mp_size ^ v[i]->_mp_size) < 0);
+	  t0 ^= m;
+	  t1 ^= m;
+	  /* (a2:a1:a0) += (m:t1:t0) + (m & 1); each carry is 0 or 1. */
+	  a0 += t0;
+	  c = a0 < t0;
+	  a0 += m & 1;
+	  c += a0 < (m & 1);
+	  a1 += c;
+	  c = a1 < c;
+	  a1 += t1;
+	  c += a1 < t1;
+	  a2 += m + c;
+	}
+
+      negative = (a2 >> (GMP_LIMB_BITS - 1)) != 0;
+      if (negative)
+	{
+	  /* Magnitude = ~acc + 1; the increment carries past a limb only
+	     while the limbs below it are zero. */
+	  z0 = a0 == 0;
+	  z1 = z0 & (a1 == 0);
+	  a0 = ~a0 + 1;
+	  a1 = ~a1 + z0;
+	  a2 = ~a2 + z1;
+	}
+
+      rn = a2 ? 3 : a1 ? 2 : a0 != 0;
+      rp = MPZ_REALLOC (r, 3);
+      rp[0] = a0;
+      rp[1] = a1;
+      rp[2] = a2;
+      r->_mp_size = negative ? -rn : rn;
+      return;
+    }
 
   for (i = 0; i < n; i++)
     {

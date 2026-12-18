@@ -249,7 +249,14 @@ MSVC already gets the one thing that matters, a single-instruction `_umul128`.
    - `benchmark_geometry`: det3 1.97x (GCC) / 1.73x (Clang), det4 2.14x / 1.92x; the
      other workloads are unchanged.
    - Section C's `library` column above predates this change.
-   - `mpz_dot_product` is not done yet.
+
+   **Done for `mpz_dot_product` (2026-12-18):** when every term has a zero operand or two
+   single-limb operands, the products are summed in a three-limb two's complement
+   accumulator held in registers. Results:
+   - Single-limb operands: n=3 31–38 → 12–14.5 ns, n=8 82–100 → 28–32 ns (GCC, 2.4–3.2x);
+     n=3 34–36 → 12–12.6 ns, n=8 93–103 → 30 ns (Clang, 2.7–3.4x).
+   - Two-limb operands, including `benchmark_geometry`'s dot4 (80-bit coordinates): unchanged
+     within the 2–3% noise of this machine.
 3. **Consider hardware `divq` / `_udiv128` for single-limb divisors on x86-64**, as a small
    helper in `bitops64.h`. Before enabling it unconditionally, measure on a Skylake-class
    and a Zen 2 machine, and keep the preinverted path on AArch64.

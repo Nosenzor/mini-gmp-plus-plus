@@ -151,12 +151,14 @@ test_mul_aors_mul (void)
 }
 
 /* z = (neg ? -v : v) for a single limb v.  Avoids mpz_set_ui, whose
-   unsigned long is only 32 bits on LLP64 platforms. */
+   unsigned long is only 32 bits on LLP64 platforms.  For v == 0 a stale
+   nonzero limb is left behind, as after arithmetic that reaches zero, so a
+   fast path that reads the limb of a zero operand is caught. */
 static void
 set_limb (mpz_t z, mp_limb_t v, int neg)
 {
   mp_ptr p = mpz_limbs_write (z, 1);
-  p[0] = v;
+  p[0] = v == 0 ? ~(mp_limb_t) 0 : v;
   mpz_limbs_finish (z, v == 0 ? 0 : (neg ? -1 : 1));
 }
 
@@ -357,10 +359,170 @@ test_dot_product (void)
   mpz_clear (ref);
 }
 
+/* Terms used by the single-limb dot-product test: beyond the 64 terms the
+   library sums in stack scratch, so both of its paths are compared. */
+#define SL_DOT_TERMS 70
+
+/* Checks mpz_dot_product of the first n terms against an mpz_addmul chain,
+   into a separate result and with r aliasing the first u and the last v. */
+static void
+check_dot (size_t n, mpz_t *u, mpz_t *v, mpz_srcptr *up, mpz_srcptr *vp,
+	   mpz_t res, mpz_t ref, mpz_t save)
+{
+  size_t k;
+  int which;
+
+  mpz_set_ui (ref, 0);
+  for (k = 0; k < n; k++)
+    mpz_addmul (ref, u[k], v[k]);
+
+  mpz_dot_product (res, n, up, vp);
+  if (mpz_cmp (res, ref) != 0)
+    goto fail;
+
+  for (which = 0; n > 0 && which < 2; which++)
+    {
+      mpz_ptr target = which == 0 ? u[0] : v[n - 1];
+      mpz_set (save, target);
+      mpz_dot_product (target, n, up, vp);
+      mpz_swap (res, target);
+      mpz_set (target, save);
+      if (mpz_cmp (res, ref) != 0)
+	goto fail;
+    }
+  return;
+
+ fail:
+  fprintf (stderr, "single-limb mpz_dot_product failed (n = %lu):\n",
+	   (unsigned long) n);
+  for (k = 0; k < n; k++)
+    {
+      dump ("u", u[k]);
+      dump ("v", v[k]);
+    }
+  dump ("r", res);
+  dump ("ref", ref);
+  abort ();
+}
+
+/* Every operand of at most one limb, the shape of a dot product of vectors
+   with word-sized coordinates, which the random test above rarely draws:
+   edge-case limbs, every sign pattern, zero terms with stale limbs, sums
+   that grow into a third limb or cancel exactly, and one wide operand that
+   must leave the single-limb path. */
+static void
+test_dot_product_single_limb (void)
+{
+  static const mp_limb_t edge[] = {
+    0, 1, 2, 3,
+    0xffffffffUL,				/* 2^32 - 1 */
+    (mp_limb_t) 1 << 32,
+    ((mp_limb_t) 1 << 63) - 1,
+    (mp_limb_t) 1 << 63,
+    ((mp_limb_t) 1 << 63) + 1,
+    ~(mp_limb_t) 1,				/* 2^64 - 2 */
+    ~(mp_limb_t) 0,				/* 2^64 - 1 */
+  };
+  const unsigned nedge = sizeof (edge) / sizeof (edge[0]);
+  mpz_t u[SL_DOT_TERMS], v[SL_DOT_TERMS];
+  mpz_srcptr up[SL_DOT_TERMS], vp[SL_DOT_TERMS];
+  mpz_t res, ref, save, t;
+  unsigned i, j, k, l, signs;
+  size_t n, m;
+
+  for (m = 0; m < SL_DOT_TERMS; m++)
+    {
+      mpz_init (u[m]);
+      mpz_init (v[m]);
+      up[m] = u[m];
+      vp[m] = v[m];
+    }
+  mpz_init (res); mpz_init (ref); mpz_init (save); mpz_init (t);
+
+  /* Two terms over every pair of edge limbs and sign pattern. */
+  for (i = 0; i < nedge; i++)
+    for (j = 0; j < nedge; j++)
+      for (k = 0; k < nedge; k++)
+	for (l = 0; l < nedge; l++)
+	  for (signs = 0; signs < 16; signs++)
+	    {
+	      set_limb (u[0], edge[i], signs & 1);
+	      set_limb (v[0], edge[j], signs & 2);
+	      set_limb (u[1], edge[k], signs & 4);
+	      set_limb (v[1], edge[l], signs & 8);
+	      check_dot (2, u, v, up, vp, res, ref, save);
+	    }
+
+  /* Largest products, all of one sign: the sum grows into a third limb. */
+  for (signs = 0; signs < 2; signs++)
+    for (n = 1; n <= SL_DOT_TERMS; n++)
+      {
+	for (m = 0; m < n; m++)
+	  {
+	    set_limb (u[m], ~(mp_limb_t) 0, signs);
+	    set_limb (v[m], ~(mp_limb_t) 0, 0);
+	  }
+	check_dot (n, u, v, up, vp, res, ref, save);
+      }
+
+  /* Random terms: edge or random limbs, random signs, some zero terms. */
+  for (i = 0; i < COUNT; i++)
+    {
+      n = 1 + i % SL_DOT_TERMS;
+      for (m = 0; m < n; m++)
+	{
+	  mp_limb_t x[2];
+	  for (k = 0; k < 2; k++)
+	    {
+	      unsigned bits = 1 + (i * 7 + m * 3 + k) % (sizeof (mp_limb_t) * CHAR_BIT);
+	      if ((i + m + k) % 3 == 0)
+		x[k] = edge[(i + m * 5 + k) % nedge];
+	      else
+		{
+		  if ((i + k) & 1)
+		    mini_rrandomb (t, bits);
+		  else
+		    mini_urandomb (t, bits);
+		  x[k] = mpz_size (t) ? mpz_getlimbn (t, 0) : 0;
+		}
+	    }
+	  set_limb (u[m], x[0], (i + m) & 1);
+	  set_limb (v[m], x[1], ((i + m) >> 1) & 1);
+	}
+      check_dot (n, u, v, up, vp, res, ref, save);
+
+      /* Pair each term with its negation: the sum cancels exactly. */
+      if (2 * n <= SL_DOT_TERMS)
+	{
+	  for (m = 0; m < n; m++)
+	    {
+	      mpz_set (u[n + m], (m & 1) ? v[m] : u[m]);
+	      mpz_set (v[n + m], (m & 1) ? u[m] : v[m]);
+	      mpz_neg (v[n + m], v[n + m]);
+	    }
+	  check_dot (2 * n, u, v, up, vp, res, ref, save);
+	}
+
+      /* One operand wider than a limb among single-limb ones. */
+      mini_urandomb (t, 65 + i % 64);
+      mpz_setbit (t, 64);
+      mpz_set (((i & 1) ? u : v)[i % n], t);
+      check_dot (n, u, v, up, vp, res, ref, save);
+    }
+
+  for (m = 0; m < SL_DOT_TERMS; m++)
+    {
+      mpz_clear (u[m]);
+      mpz_clear (v[m]);
+    }
+  mpz_clear (res); mpz_clear (ref); mpz_clear (save); mpz_clear (t);
+}
+
 void
 testmain (int argc, char **argv)
 {
   test_mul_aors_mul ();
   test_mul_aors_mul_single_limb ();
   test_dot_product ();
+  test_dot_product_single_limb ();
 }

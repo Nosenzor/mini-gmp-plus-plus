@@ -1,4 +1,36 @@
 2026-12-18: Romain Nosenzo <romain@h3d.ai> (with Claude)
+	Single-limb fast path for mpz_dot_product, and the Debug build of the
+	wrapper tests fixed.
+	* mini-gmp.c (mpz_dot_product): when every term has a zero operand or
+	two single-limb operands, sum the 128-bit products in a three-limb
+	two's complement accumulator held in registers (a negative term is
+	added as its complement plus one), skipping the per-term mpn_mul and
+	accumulator adds; the n <= 64 limit keeps |sum| below 2^134.  The
+	validation loop now keeps the largest product size with a branch-free
+	max, which decides both the existing size limit and the new path:
+	tracking a separate flag there made GCC generate a slower multi-limb
+	path.  Plain C, so MSVC gets it too.  Single-limb operands, min of 6
+	interleaved rounds: n=3 31-38 -> 12.2-14.5 ns, n=8 82-100 -> 28-32 ns
+	(GCC 13, 2.4-3.2x); n=3 34-36 -> 11.9-12.6 ns, n=8 93-103 -> 30 ns
+	(Clang 18, 2.7-3.4x).  Two-limb operands (geometry dot4) unchanged
+	within the 2-3% noise of this machine.
+	* tests/t-fused.c (test_dot_product_single_limb): edge-case limbs,
+	every sign pattern for n = 2, full 64-bit limbs for n = 1..70 (beyond
+	the 64-term limit), random lengths and signs, exact cancellation, one
+	operand wider than a limb, and r aliasing an input.  set_limb now
+	leaves a stale non-zero limb behind a zero value, so a path that reads
+	the limbs of a zero operand fails.  The new test catches wrong carries
+	in the final negation that the existing test misses.
+	* tests/test_MiniMPF.cpp: compare Sign() with 0, 1 and -1; the Sign_t
+	enumerators it used were removed with the enum, so Debug builds of the
+	tests failed to compile.
+	* tests/test_MiniMPZ.cpp, tests/test_MiniMPF.cpp,
+	tests/test_MiniMPF_stress.cpp: #undef NDEBUG before the includes.
+	These tests check everything with assert(), which Release and
+	RelWithDebInfo compiled away, so there they passed without checking
+	anything.
+
+2026-12-18: Romain Nosenzo <romain@h3d.ai> (with Claude)
 	Single-limb fast path for the fused 2x2 multiply-accumulate, the
 	outcome of a study of Boost.Int128 (Boost 1.93) for the library's
 	128-bit arithmetic.
