@@ -457,8 +457,8 @@ mpq_get_d (const mpq_t u)
 
   if (de > ne && de - ne >= (mp_bitcnt_t) -DBL_MIN_EXP)
     {
-      /* |u| < 2^(ne-de+1) <= 2^(DBL_MIN_EXP), so the result may be
-	 subnormal or zero.  Scaling by 2^-64 one limb at a time, as below,
+      /* |u| < 2^(ne-de+1) <= 2^(DBL_MIN_EXP+1), so the result may be
+	 subnormal or zero (this path is exact for normal results too).  Scaling by 2^-64 one limb at a time, as below,
 	 would then round to nearest (and give -0.0 for tiny negative
 	 values), but GMP truncates.  Divide in units of the smallest
 	 subnormal instead: mpz_tdiv_q and mpz_get_d truncate, and the

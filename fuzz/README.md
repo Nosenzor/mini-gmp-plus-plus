@@ -31,8 +31,10 @@ ctest --preset fuzz
 
 The `ctest` run includes a short deterministic smoke test per target
 (`<target>_smoke`, 20 000 inputs).  The `fuzz-nosimd` preset builds the same
-targets without SIMD (no xsimd needed).  To fuzz one target for five minutes,
-keeping what it finds in `corpus/`:
+targets without SIMD (no xsimd needed).  `fuzz-nobuff` and `fuzz-buff1` build
+them with the other two mpz storage layouts: no stack buffer
+(`MINI_GMP_PLUS_NO_BUFF`) and a one-limb buffer (`MINI_GMP_PLUS_BUFF_SIZE=1`).
+To fuzz one target for five minutes, keeping what it finds in `corpus/`:
 
 ```bash
 mkdir -p corpus && ./builds/fuzz/fuzz/fuzz_mpz corpus -max_total_time=300 -timeout=10
@@ -42,12 +44,14 @@ mkdir -p corpus && ./builds/fuzz/fuzz/fuzz_mpz corpus -max_total_time=300 -timeo
 
 A failure prints the step, the operation and its operand registers, the
 registers before the step, both outputs and every register that differs, then
-aborts.  libFuzzer saves the input as `crash-<sha1>`.  Run the target on that
-file to replay it, with the same preset that found it (a failure found with
-`fuzz-nosimd` may not reproduce with `fuzz`):
+aborts.  libFuzzer saves the input as `crash-<sha1>` (or `timeout-<sha1>`,
+`oom-<sha1>`).  Run the target on that file to replay it, with the same preset
+that found it (a failure found with one preset may not reproduce with
+another) and the same limits, so that a timeout or out-of-memory input fails
+again:
 
 ```bash
-./builds/fuzz/fuzz/fuzz_mpz crash-<sha1>
+./builds/fuzz/fuzz/fuzz_mpz -timeout=10 -rss_limit_mb=2048 crash-<sha1>
 ```
 
 ## In CI
@@ -55,13 +59,18 @@ file to replay it, with the same preset that found it (a failure found with
 `.github/workflows/fuzz.yml` runs on every pull request: each target for two
 minutes with the `fuzz` preset.  A nightly run (03:17 UTC) and manual runs
 (Actions, "Fuzz", "Run workflow", with the time in seconds) fuzz each target
-for 30 minutes with both `fuzz` and `fuzz-nosimd`.  Then they minimize the
-corpus and save it in the Actions cache.  Every run starts from the newest
-saved corpus, or from an empty one.
+for 30 minutes with each of `fuzz`, `fuzz-nosimd`, `fuzz-nobuff` and
+`fuzz-buff1`.  Then they minimize the corpus and save it in the Actions cache,
+one per target and preset.  Every run starts from the newest saved corpus for
+its target and preset, or from an empty one.
 
 On a failure the job uploads the input as the artifact
 `fuzz-<target>-<preset>-crash`.  The job summary gives the commands to
 reproduce it.
+
+Fuzzing is random, so a pull request can fail on a bug it did not introduce.
+If the failure reproduces on the base branch too, report it as its own issue
+(with the input) rather than holding up the pull request.
 
 ## How it works
 
@@ -76,10 +85,13 @@ outputs byte for byte.
 
 Operands stay small so that an input runs in well under a second: at most 12
 limbs to start, registers reduced to 64 limbs after every step, and bounded
-exponents and shift counts.  Only outputs that GMP defines are compared.
-Where GMP leaves a result unspecified (the output of a failed `mpz_invert`,
-for example), or where an input breaks a documented precondition (mpq
-functions need canonical operands), the op says so in a comment.
+exponents and shift counts.  Outputs are compared byte for byte, including a
+few that GMP calls system dependent (doubles that overflow or underflow),
+which mini-gmp-plus-plus matches on Linux x86-64.  Where GMP leaves a result
+unspecified (the output of a failed `mpz_invert`, for example), or where an
+input breaks a documented precondition (mpq functions need canonical
+operands), the op skips the input or makes both sides agree first; most of
+these cases say why in a comment.
 
 ### Known differences (tolerated, pending a decision)
 

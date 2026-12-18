@@ -5,8 +5,10 @@
    bases (2..62 or -2..-36), byte 5 flags; the rest, cut at the first NUL
    and at FZ_STR_MAX characters, is the string.  Checks: both libraries
    accept or reject the same strings; accepted strings have the same value;
-   the value prints identically in every output base and parses back to
-   itself (rationals are canonicalized before printing).  Reproduce with:  fuzz_str <crash-file>  */
+   the value prints identically in every output base (rationals are
+   canonicalized before printing), and an integer's output parses back to
+   it (fuzz_mpq checks the rational round trip).
+   Reproduce with:  fuzz_str <crash-file>  */
 
 #include "fz_common.h"
 #include "str_side.h"
