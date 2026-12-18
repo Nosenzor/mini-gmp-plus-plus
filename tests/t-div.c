@@ -32,12 +32,45 @@ typedef void div_func (mpz_t, const mpz_t, const mpz_t);
 typedef unsigned long div_x_ui_func (mpz_t, const mpz_t, unsigned long);
 typedef unsigned long div_ui_func (const mpz_t, unsigned long);
 
+/* GMP accepts d = 0 in mpz_divisible_p and mpz_divisible_ui_p: only 0 is
+   divisible by 0.  mini-gmp used to abort with "Divide by zero" (found by
+   fuzz/fuzz_mpz).  */
+static void
+test_divisible_by_zero (void)
+{
+  static const char *const values[] = {
+    "0", "1", "-1", "5", "-5", "123456789abcdef0123456789abcdef", "-10000000000000000"
+  };
+  unsigned i;
+  mpz_t n, zero;
+
+  mpz_init (n);
+  mpz_init (zero);
+  for (i = 0; i < sizeof values / sizeof values[0]; i++)
+    {
+      int want;
+      mpz_set_str (n, values[i], 16);
+      want = mpz_sgn (n) == 0;
+      if ((mpz_divisible_p (n, zero) != 0) != want
+	  || (mpz_divisible_ui_p (n, 0) != 0) != want)
+	{
+	  fprintf (stderr, "mpz_divisible_p / mpz_divisible_ui_p by 0 failed:\n");
+	  dump ("n", n);
+	  abort ();
+	}
+    }
+  mpz_clear (n);
+  mpz_clear (zero);
+}
+
 void
 testmain (int argc, char **argv)
 {
   unsigned i;
   mpz_t a, b, q, r, rq, rr, n;
   int div_p;
+
+  test_divisible_by_zero ();
 
   mpz_init (a);
   mpz_init (b);

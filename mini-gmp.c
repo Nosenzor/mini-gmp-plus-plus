@@ -1745,8 +1745,18 @@ mpz_realloc (mpz_t r, mp_size_t size_in)
 	      memcpy(r->_mp_d, r->_mp_buff, sizeof(mp_limb_t)*(size_t)rn);
 	  }
       }
-  } else {
+  } else if (size > MINI_GMP_PLUS_BUFF_SIZE) {
       r->_mp_d = gmp_realloc_limbs (r->_mp_d, r->_mp_alloc, size);
+  } else {
+      /* Shrinking a heap block to the buffer size (mpz_realloc2 does):
+	 move the value back into the buffer and free the block.  Keeping
+	 the block with _mp_alloc = MINI_GMP_PLUS_BUFF_SIZE leaked it, as
+	 mpz_clear frees only allocations larger than the buffer. */
+      if (rn <= size_in) {
+	  memcpy(r->_mp_buff, r->_mp_d, sizeof(mp_limb_t)*(size_t)rn);
+      }
+      gmp_free_limbs (r->_mp_d, r->_mp_alloc);
+      r->_mp_d = r->_mp_buff;
   }
 
   r->_mp_alloc = size;
@@ -3357,6 +3367,9 @@ mpz_divexact (mpz_t q, const mpz_t n, const mpz_t d)
 int
 mpz_divisible_p (const mpz_t n, const mpz_t d)
 {
+  /* As in GMP, d = 0 is accepted: only 0 is divisible by 0. */
+  if (d->_mp_size == 0)
+    return n->_mp_size == 0;
   return mpz_div_qr (NULL, NULL, n, d, GMP_DIV_TRUNC) == 0;
 }
 
@@ -3483,6 +3496,9 @@ mpz_divexact_ui (mpz_t q, const mpz_t n, unsigned long d)
 int
 mpz_divisible_ui_p (const mpz_t n, unsigned long d)
 {
+  /* As in GMP, d = 0 is accepted: only 0 is divisible by 0. */
+  if (d == 0)
+    return n->_mp_size == 0;
   return mpz_div_qr_ui (NULL, NULL, n, d, GMP_DIV_TRUNC) == 0;
 }
 
@@ -3692,7 +3708,9 @@ mpz_gcd_ui (mpz_t g, const mpz_t u, unsigned long v)
   mpz_t t;
   mpz_init_set_ui(t, v);
   mpz_gcd (t, u, t);
-  if (v > 0)
+  /* As in GMP, return the gcd whenever it fits in an unsigned long; for
+     v = 0 it is |u|, which may not fit (then return 0). */
+  if (v > 0 || mpz_fits_ulong_p (t))
     v = mpz_get_ui (t);
 
   if (g)
@@ -3931,13 +3949,18 @@ mpz_gcdext (mpz_t g, mpz_t s, mpz_t t, const mpz_t u, const mpz_t v)
       mpz_tdiv_q_2exp (t0, t0, 1);
     }
 
-  /* Arrange so that |s| < |u| / 2g */
+  /* Arrange so that |s| < |v| / 2g.  In the tie |s0| = |s0 + v/g|, which
+     happens exactly when |v| = 2g, GMP's manual specifies s = sgn(u), i.e.
+     s0 = 1 before the sign adjustment below. */
   mpz_add (s1, s0, s1);
-  if (mpz_cmpabs (s0, s1) > 0)
-    {
-      mpz_swap (s0, s1);
-      mpz_sub (t0, t0, t1);
-    }
+  {
+    int c = mpz_cmpabs (s0, s1);
+    if (c > 0 || (c == 0 && mpz_sgn (s0) < 0))
+      {
+	mpz_swap (s0, s1);
+	mpz_sub (t0, t0, t1);
+      }
+  }
   if (u->_mp_size < 0)
     mpz_neg (s0, s0);
   if (v->_mp_size < 0)
@@ -3999,7 +4022,14 @@ mpz_invert (mpz_t r, const mpz_t u, const mpz_t m)
   mpz_t g, tr;
   int invertible;
 
-  if (u->_mp_size == 0 || mpz_cmpabs_ui (m, 1) <= 0)
+  /* As in GMP: modulo +-1 (the zero ring) every u is invertible, and the
+     inverse is 0.  (m = 0 is undefined in GMP; keep returning 0.) */
+  if (mpz_cmpabs_ui (m, 1) == 0)
+    {
+      r->_mp_size = 0;
+      return 1;
+    }
+  if (u->_mp_size == 0 || m->_mp_size == 0)
     return 0;
 
   mpz_init (g);
@@ -5584,6 +5614,14 @@ mpz_import (mpz_t r, size_t count, int order, size_t size, int endian,
 
   assert (order == 1 || order == -1);
   assert (endian >= -1 && endian <= 1);
+
+  /* Nothing to read.  Return before the pointer adjustments below, which
+     would point outside src (undefined behaviour) for count or size 0. */
+  if (count == 0 || size == 0)
+    {
+      r->_mp_size = 0;
+      return;
+    }
 
   if (endian == 0)
     endian = gmp_detect_endian ();
