@@ -34,6 +34,7 @@ GNU Lesser General Public License along with the GNU MP Library.  If not,
 see https://www.gnu.org/licenses/.  */
 
 #include <assert.h>
+#include <float.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -453,6 +454,27 @@ mpq_get_d (const mpq_t u)
 
   ne = mpz_sizeinbase (mpq_numref (u), 2);
   de = mpz_sizeinbase (mpq_denref (u), 2);
+
+  if (de > ne && de - ne >= (mp_bitcnt_t) -DBL_MIN_EXP)
+    {
+      /* |u| < 2^(ne-de+1) <= 2^(DBL_MIN_EXP), so the result may be
+	 subnormal or zero.  Scaling by 2^-64 one limb at a time, as below,
+	 would then round to nearest (and give -0.0 for tiny negative
+	 values), but GMP truncates.  Divide in units of the smallest
+	 subnormal instead: mpz_tdiv_q and mpz_get_d truncate, and the
+	 multiplications by powers of two that follow are exact.  */
+      ee = DBL_MANT_DIG - DBL_MIN_EXP; /* 1074 for IEEE double */
+      mpz_init (z);
+      mpz_mul_2exp (z, mpq_numref (u), ee);
+      mpz_tdiv_q (z, z, mpq_denref (u));
+      ret = mpz_get_d (z);
+      mpz_clear (z);
+
+      B = 1 / (4.0 * (double) (GMP_LIMB_HIGHBIT >> 1));
+      for (; ee >= GMP_LIMB_BITS; ee -= GMP_LIMB_BITS)
+	ret *= B;
+      return ret / (double) ((mp_limb_t) 1 << ee);
+    }
 
   ee = CHAR_BIT * sizeof (double);
   if (de == 1 || ne > de + ee)
