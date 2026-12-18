@@ -2450,8 +2450,11 @@ mpz_mul_ui (mpz_t r, const mpz_t u, unsigned long int v)
   un = GMP_ABS (un);
 
 #ifdef MINI_GMP_PLUS_BUFF_SIZE
+  /* The operand's extent is its size, not _mp_alloc: a read-only view
+     (mpz_roinit_n, used internally by mini-mpq) has _mp_alloc == 0 even
+     when it points into r's limbs. */
   int needs_temp =
-    GMP_MPN_OVERLAP_P (r->_mp_d, r->_mp_alloc, u->_mp_d, u->_mp_alloc);
+    GMP_MPN_OVERLAP_P (r->_mp_d, r->_mp_alloc, u->_mp_d, un);
 #else
   int needs_temp = 1;
 #endif
@@ -2522,11 +2525,14 @@ mpz_mul (mpz_t r, const mpz_t u, const mpz_t v)
    * with local buff, mpz_swap costs a bit, so only use a temporary when
    * needed (that is when target is one of the operands).
    * A temporary is needed whenever operands and result overlap.
+   * An operand's extent is its size, not _mp_alloc: a read-only view
+   * (mpz_roinit_n, used internally by mini-mpq, e.g. for mpq_sub (r, a, r))
+   * has _mp_alloc == 0 even when it points into r's limbs.
    */
 #ifdef MINI_GMP_PLUS_BUFF_SIZE
   int needs_temp = (
-      GMP_MPN_OVERLAP_P(r->_mp_d, r->_mp_alloc, u->_mp_d, u->_mp_alloc) ||
-      GMP_MPN_OVERLAP_P(r->_mp_d, r->_mp_alloc, v->_mp_d, v->_mp_alloc)
+      GMP_MPN_OVERLAP_P(r->_mp_d, r->_mp_alloc, u->_mp_d, un) ||
+      GMP_MPN_OVERLAP_P(r->_mp_d, r->_mp_alloc, v->_mp_d, vn)
   );
 #else
   int needs_temp = 1; /* No buff: always use temp (as in original mini-gmp) */
