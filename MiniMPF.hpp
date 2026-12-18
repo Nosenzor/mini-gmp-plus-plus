@@ -437,21 +437,15 @@ public:
     // from Estimate(), so the neighbouring doubles enclose it.  (Moving by
     // the gap ABOVE Estimate() was not enough for a negative value: below a
     // power of two the gap is half as wide, and the subtraction could even
-    // round back to Estimate() itself.)
+    // round back to Estimate() itself.)  Estimate() is +-infinity only for
+    // |value| >= 2^1024, and then the bound on the side of zero is
+    // nextafter(+-infinity, 0) = +-DBL_MAX.
     double LowerBound() const {
-        const double val = Estimate();
-        if (!std::isfinite(val)) {
-            return val;
-        }
-        return std::nextafter(val, -std::numeric_limits<double>::infinity());
+        return std::nextafter(Estimate(), -std::numeric_limits<double>::infinity());
     }
 
     double UpperBound() const {
-        const double val = Estimate();
-        if (!std::isfinite(val)) {
-            return val;
-        }
-        return std::nextafter(val, std::numeric_limits<double>::infinity());
+        return std::nextafter(Estimate(), std::numeric_limits<double>::infinity());
     }
 
     size_t size() const {

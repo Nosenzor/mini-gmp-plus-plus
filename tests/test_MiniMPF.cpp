@@ -544,6 +544,10 @@ void test_bounds_enclose_value() {
         MiniMPF(-three, -1076), MiniMPF(three, -1076),  // rounds to +-2^-1074
         MiniMPF(-one, -1080), MiniMPF(one, -1080),      // Estimate() underflows to 0
         MiniMPF(-1.0), MiniMPF(0.1), MiniMPF(-0.1), MiniMPF(),
+        // Beyond the double range Estimate() is +-infinity; the bound on the
+        // side of zero must still be below (above) the value: +-DBL_MAX.
+        MiniMPF(one, 1100), MiniMPF(-one, 1100), MiniMPF(one, 1024), MiniMPF(-one, 1024),
+        MiniMPF(two.pow(53) - one, 971), MiniMPF(one - two.pow(53), 971),  // +-DBL_MAX itself
     };
     for (const MiniMPF& v : cases) {
         check_encloses(v, v.Visu().c_str());

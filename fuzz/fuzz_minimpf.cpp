@@ -13,7 +13,7 @@
      for every pair of registers, and compare (a, b) == 0 implies
      hash (a) == hash (b);
    - Estimate () is never NaN, and +-infinity only for a value beyond
-     +-DBL_MAX; when it is finite, LowerBound () <= value <= UpperBound ().
+     +-DBL_MAX; LowerBound () <= value <= UpperBound () always.
    A register whose mantissa has more than FZ_REG_LIMBS limbs or whose
    exponent exceeds 2^16 in magnitude is then reset to zero on both sides,
    which keeps the int exponent arithmetic far from overflow.
@@ -389,7 +389,6 @@ check (const MiniMPF *R)
 	  if (e > 0 ? ref_cmp_d (i, edge) <= 0 : ref_cmp_d (i, edge) >= 0)
 	    fail ("r%d.Estimate () = %a but the value is within the double "
 		  "range", i, e);
-	  continue;
 	}
       const double lo = R[i].LowerBound (), hi = R[i].UpperBound ();
       if (!bounds_value (lo, i, true))
