@@ -433,6 +433,9 @@ void test_string_bases() {
     assert(MiniMPZ("-0b101", 0) == MiniMPZ(-5L));
     assert(MiniMPZ("017", 0) == MiniMPZ(15L));
     assert(MiniMPZ("17", 0) == MiniMPZ(17L));
+    // A prefix with no digits is 0, as in GMP.
+    assert(MiniMPZ("0x", 0) == MiniMPZ(0L));
+    assert(MiniMPZ("-0b ", 0) == MiniMPZ(0L));
 
     // to_string in other bases: lowercase for 2..36, uppercase for -2..-36,
     // 0-9A-Za-z above 36; 0, 1 and -1 mean base 10.
@@ -488,7 +491,7 @@ void test_invalid_input_throws() {
     assert(throws_invalid_argument("1.5", 10));
     assert(throws_invalid_argument("2", 2));
     assert(throws_invalid_argument("g", 16));
-    assert(throws_invalid_argument("0x", 0));
+    assert(throws_invalid_argument("0xg", 0));
     assert(throws_invalid_argument("0b2", 0));
     assert(throws_invalid_argument("09", 0));  // leading 0: octal
     bool string_overload_throws = false;

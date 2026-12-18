@@ -5467,7 +5467,7 @@ mpz_set_str (mpz_t r, const char *sp, int base)
   mp_size_t rn, alloc;
   mp_ptr rp;
   size_t dn, sn;
-  int sign;
+  int sign, prefix;
   unsigned char *dp;
 
   assert (base == 0 || (base >= 2 && base <= 62));
@@ -5487,6 +5487,10 @@ mpz_set_str (mpz_t r, const char *sp, int base)
       return -1;
     }
 
+  /* As in GMP, a "0x" or "0b" prefix needs no digits after it: alone, or
+     followed only by white space, it reads as 0.  (Upstream mini-gmp
+     rejected it.) */
+  prefix = 0;
   if (base == 0)
     {
       if (sp[0] == '0')
@@ -5495,11 +5499,13 @@ mpz_set_str (mpz_t r, const char *sp, int base)
 	    {
 	      base = 16;
 	      sp += 2;
+	      prefix = 1;
 	    }
 	  else if (sp[1] == 'b' || sp[1] == 'B')
 	    {
 	      base = 2;
 	      sp += 2;
+	      prefix = 1;
 	    }
 	  else
 	    base = 8;
@@ -5511,7 +5517,7 @@ mpz_set_str (mpz_t r, const char *sp, int base)
   if (!*sp)
     {
       r->_mp_size = 0;
-      return -1;
+      return prefix ? 0 : -1;
     }
   sn = strlen(sp);
   dp = (unsigned char *) gmp_alloc (sn);
@@ -5546,7 +5552,7 @@ mpz_set_str (mpz_t r, const char *sp, int base)
     {
       gmp_free (dp, sn);
       r->_mp_size = 0;
-      return -1;
+      return prefix ? 0 : -1;
     }
   bits = mpn_base_power_of_two_p (base);
 
