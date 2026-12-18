@@ -20,6 +20,7 @@ the GNU MP Library test suite.  If not, see https://www.gnu.org/licenses/.  */
 #include <math.h>
 #include <float.h>
 #include <limits.h>
+#include <string.h>
 
 #include "testutils.h"
 #include "../mini-mpq.h"
@@ -253,7 +254,8 @@ check_subnormal (void)
       if (data[i].want_mant == 0.0)
 	want = 0.0;
       got = mpq_get_d (q);
-      if (got != want || signbit (got) != signbit (want))
+      /* Bit for bit: the value and the sign of a zero.  */
+      if (memcmp (&got, &want, sizeof got) != 0)
 	{
 	  fprintf (stderr, "mpq_get_d failed for a tiny value (case %u):\n"
 		   "  got %a, want %a\n", i, got, want);
