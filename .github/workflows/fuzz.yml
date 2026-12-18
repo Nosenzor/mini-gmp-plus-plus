@@ -3,7 +3,8 @@ name: Fuzz
 # Differential fuzzing of mini-gmp-plus-plus against GMP (see fuzz/README.md).
 # Pull requests: each target for 2 minutes, SIMD on, starting from the corpus
 # the nightly run saved.  Nightly and manual runs: 30 minutes per target with
-# SIMD on and off; the corpus is minimized and saved for the next run.
+# SIMD on and off, and with the two other mpz storage layouts (no stack
+# buffer, one-limb buffer); the corpus is minimized and saved for the next run.
 
 on:
   pull_request:
@@ -32,7 +33,7 @@ jobs:
       fail-fast: false
       matrix:
         target: [fuzz_mpz, fuzz_str, fuzz_mpq, fuzz_minimpf]
-        preset: ${{ fromJSON(github.event_name == 'pull_request' && '["fuzz"]' || '["fuzz", "fuzz-nosimd"]') }}
+        preset: ${{ fromJSON(github.event_name == 'pull_request' && '["fuzz"]' || '["fuzz", "fuzz-nosimd", "fuzz-nobuff", "fuzz-buff1"]') }}
     defaults:
       run:
         shell: bash
@@ -40,7 +41,10 @@ jobs:
       TARGET: ${{ matrix.target }}
       PRESET: ${{ matrix.preset }}
       FUZZ_SECONDS: ${{ github.event_name == 'pull_request' && '120' || inputs.seconds || '1800' }}
-      CORPUS_KEY: fuzz-corpus-${{ matrix.target }}-${{ matrix.preset }}
+      # Cache keys are matched by prefix: this one ends with '.', which no
+      # preset name contains, so the prefix of preset fuzz never matches the
+      # keys of fuzz-nosimd and the others.
+      CORPUS_KEY: fuzz-corpus-${{ matrix.target }}-${{ matrix.preset }}.
 
     steps:
       - name: Checkout repository
@@ -63,9 +67,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: corpus
-          key: ${{ env.CORPUS_KEY }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: ${{ env.CORPUS_KEY }}${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            ${{ env.CORPUS_KEY }}-
+            ${{ env.CORPUS_KEY }}
 
       - name: Fuzz
         id: fuzz
@@ -99,11 +103,12 @@ jobs:
             echo '```bash'
             echo "cmake --preset $PRESET && cmake --build --preset $PRESET --target $TARGET"
             for f in artifacts/*; do
-              [ -e "$f" ] && echo "./builds/$PRESET/fuzz/$TARGET $(basename "$f")"
+              [ -e "$f" ] && echo "./builds/$PRESET/fuzz/$TARGET -timeout=10 -rss_limit_mb=2048 $(basename "$f")"
             done
             echo '```'
             echo
-            echo "The preset matters: a failure found with fuzz-nosimd may not reproduce with fuzz."
+            echo "The preset matters: a failure found with one preset may not reproduce with another."
+            echo "Keep the two limits: they make a timeout or an out-of-memory input fail again."
           } >> "$GITHUB_STEP_SUMMARY"
 
       # Nightly and manual runs keep what they found.  -merge=1 keeps only the
@@ -121,4 +126,4 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: corpus
-          key: ${{ env.CORPUS_KEY }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: ${{ env.CORPUS_KEY }}${{ github.run_id }}-${{ github.run_attempt }}

@@ -235,6 +235,26 @@
       }
     },
     {
+      "name": "fuzz-nobuff",
+      "displayName": "libFuzzer + ASan + UBSan (SIMD, no mpz stack buffer)",
+      "description": "Same as fuzz, with the mpz stack buffer disabled (MINI_GMP_PLUS_NO_BUFF): upstream mini-gmp storage",
+      "inherits": "fuzz",
+      "cacheVariables": {
+        "CMAKE_C_FLAGS": "-DMINI_GMP_PLUS_NO_BUFF -fsanitize=fuzzer-no-link,address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer",
+        "CMAKE_CXX_FLAGS": "-DMINI_GMP_PLUS_NO_BUFF -fsanitize=fuzzer-no-link,address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer"
+      }
+    },
+    {
+      "name": "fuzz-buff1",
+      "displayName": "libFuzzer + ASan + UBSan (SIMD, 1-limb mpz stack buffer)",
+      "description": "Same as fuzz, with a one-limb mpz stack buffer (MINI_GMP_PLUS_BUFF_SIZE=1), so most values move between buffer and heap",
+      "inherits": "fuzz",
+      "cacheVariables": {
+        "CMAKE_C_FLAGS": "-DMINI_GMP_PLUS_BUFF_SIZE=1 -fsanitize=fuzzer-no-link,address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer",
+        "CMAKE_CXX_FLAGS": "-DMINI_GMP_PLUS_BUFF_SIZE=1 -fsanitize=fuzzer-no-link,address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer"
+      }
+    },
+    {
       "name": "msbuild-vcpkg",
       "displayName": "MSBuild (Visual Studio 2022 + vcpkg)",
       "description": "Multi-config build for Windows with vcpkg toolchain",
@@ -344,6 +364,16 @@
       "displayName": "Build fuzz targets (no SIMD)"
     },
     {
+      "name": "fuzz-nobuff",
+      "configurePreset": "fuzz-nobuff",
+      "displayName": "Build fuzz targets (SIMD, no mpz stack buffer)"
+    },
+    {
+      "name": "fuzz-buff1",
+      "configurePreset": "fuzz-buff1",
+      "displayName": "Build fuzz targets (SIMD, 1-limb mpz stack buffer)"
+    },
+    {
       "name": "msbuild-vcpkg",
       "configurePreset": "msbuild-vcpkg",
       "displayName": "Build MSBuild (Visual Studio 2022)"
@@ -413,6 +443,14 @@
     {
       "name": "fuzz-nosimd",
       "configurePreset": "fuzz-nosimd"
+    },
+    {
+      "name": "fuzz-nobuff",
+      "configurePreset": "fuzz-nobuff"
+    },
+    {
+      "name": "fuzz-buff1",
+      "configurePreset": "fuzz-buff1"
     }
   ]
 }

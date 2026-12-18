@@ -16,6 +16,8 @@
 #   cmake --preset tsan                # TSan
 #   cmake --preset fuzz                # libFuzzer differential fuzzers (clang, needs gmp)
 #   cmake --preset fuzz-nosimd         # same, SIMD off (see fuzz/README.md)
+#   cmake --preset fuzz-nobuff         # same, no mpz stack buffer
+#   cmake --preset fuzz-buff1          # same, 1-limb mpz stack buffer
 #
 # Build:   cmake --build --preset <name>
 # Test:    ctest --preset <name>
