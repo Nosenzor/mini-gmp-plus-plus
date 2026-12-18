@@ -150,6 +150,111 @@ test_mul_aors_mul (void)
   mpz_clear (res); mpz_clear (ref);
 }
 
+/* z = (neg ? -v : v) for a single limb v.  Avoids mpz_set_ui, whose
+   unsigned long is only 32 bits on LLP64 platforms. */
+static void
+set_limb (mpz_t z, mp_limb_t v, int neg)
+{
+  mp_ptr p = mpz_limbs_write (z, 1);
+  p[0] = v;
+  mpz_limbs_finish (z, v == 0 ? 0 : (neg ? -1 : 1));
+}
+
+/* Checks a*b +/- c*d for the given limbs and sign pattern against the
+   reference, both into a separate result and with r aliasing each input. */
+static void
+check_single_limb (mp_limb_t a0, mp_limb_t b0, mp_limb_t c0, mp_limb_t d0,
+		   unsigned signs, int sub, mpz_t a, mpz_t b, mpz_t c,
+		   mpz_t d, mpz_t res, mpz_t ref)
+{
+  int which;
+
+  set_limb (a, a0, signs & 1);
+  set_limb (b, b0, signs & 2);
+  set_limb (c, c0, signs & 4);
+  set_limb (d, d0, signs & 8);
+
+  reference (ref, a, b, c, d, sub);
+  if (sub)
+    mpz_mul_sub_mul (res, a, b, c, d);
+  else
+    mpz_mul_add_mul (res, a, b, c, d);
+  check (sub ? "single-limb mpz_mul_sub_mul" : "single-limb mpz_mul_add_mul",
+	 res, ref, a, b, c, d);
+
+  for (which = 0; which < 4; which++)
+    {
+      mpz_t A, B, C, D;
+      mpz_ptr target;
+      mpz_init_set (A, a); mpz_init_set (B, b);
+      mpz_init_set (C, c); mpz_init_set (D, d);
+      target = (which == 0) ? A : (which == 1) ? B : (which == 2) ? C : D;
+      if (sub)
+	mpz_mul_sub_mul (target, A, B, C, D);
+      else
+	mpz_mul_add_mul (target, A, B, C, D);
+      check ("single-limb fused aliasing", target, ref, a, b, c, d);
+      mpz_clear (A); mpz_clear (B); mpz_clear (C); mpz_clear (D);
+    }
+}
+
+/* All four operands of at most one limb: the shape of every 2x2 minor of a
+   matrix with word-sized entries.  The random test above almost never draws
+   it, so it is covered here on its own, with edge-case limbs (carries into a
+   third result limb, products that cancel exactly, top bit set) and every
+   sign combination. */
+static void
+test_mul_aors_mul_single_limb (void)
+{
+  static const mp_limb_t edge[] = {
+    0, 1, 2, 3,
+    0xffffffffUL,				/* 2^32 - 1 */
+    (mp_limb_t) 1 << 32,
+    ((mp_limb_t) 1 << 63) - 1,
+    (mp_limb_t) 1 << 63,
+    ((mp_limb_t) 1 << 63) + 1,
+    ~(mp_limb_t) 1,				/* 2^64 - 2 */
+    ~(mp_limb_t) 0,				/* 2^64 - 1 */
+  };
+  const unsigned nedge = sizeof (edge) / sizeof (edge[0]);
+  mpz_t a, b, c, d, res, ref, t;
+  unsigned i, j, k, l, signs;
+
+  mpz_init (a); mpz_init (b); mpz_init (c); mpz_init (d);
+  mpz_init (res); mpz_init (ref); mpz_init (t);
+
+  for (i = 0; i < nedge; i++)
+    for (j = 0; j < nedge; j++)
+      for (k = 0; k < nedge; k++)
+	for (l = 0; l < nedge; l++)
+	  for (signs = 0; signs < 16; signs++)
+	    check_single_limb (edge[i], edge[j], edge[k], edge[l], signs,
+			       (i + j + k + l + signs) & 1,
+			       a, b, c, d, res, ref);
+
+  /* Random limbs, uniform and with long runs of ones and zeros. */
+  for (i = 0; i < COUNT; i++)
+    {
+      mp_limb_t x[4];
+      for (k = 0; k < 4; k++)
+	{
+	  if (i & 1)
+	    mini_rrandomb (t, 1 + (i * (k + 3)) % (sizeof (mp_limb_t) * CHAR_BIT));
+	  else
+	    mini_urandomb (t, 1 + (i * (k + 3)) % (sizeof (mp_limb_t) * CHAR_BIT));
+	  x[k] = mpz_size (t) ? mpz_getlimbn (t, 0) : 0;
+	}
+      check_single_limb (x[0], x[1], x[2], x[3], i & 15, (i >> 4) & 1,
+			 a, b, c, d, res, ref);
+      /* Equal products from different factorizations must cancel. */
+      check_single_limb (x[0], x[1], x[1], x[0], i & 15, 1,
+			 a, b, c, d, res, ref);
+    }
+
+  mpz_clear (a); mpz_clear (b); mpz_clear (c); mpz_clear (d);
+  mpz_clear (res); mpz_clear (ref); mpz_clear (t);
+}
+
 static void
 test_dot_product (void)
 {
@@ -256,5 +361,6 @@ void
 testmain (int argc, char **argv)
 {
   test_mul_aors_mul ();
+  test_mul_aors_mul_single_limb ();
   test_dot_product ();
 }

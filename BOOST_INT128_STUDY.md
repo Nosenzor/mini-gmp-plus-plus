@@ -240,6 +240,16 @@ MSVC already gets the one thing that matters, a single-instruction `_umul128`.
    `mpz_mul_aors_mul` and `mpz_dot_product`. Use `bitops64_uint128_t` on GCC/Clang and
    `_umul128` with explicit sign handling on MSVC. Section C shows 2.5–9x on inputs that
    qualify, with no new dependency.
+   **Done for `mpz_mul_aors_mul` (2026-12-18):** when all four operands are single limbs,
+   the products are formed with `gmp_umul_ppmm` and combined in registers. This is plain
+   C, so it also covers MSVC, and it handles full 64-bit limbs, unlike the signed
+   prototype in section C. Results:
+   - `mpz_mul_add_mul` / `mpz_mul_sub_mul` on single-limb operands: 29–38 → 6.5–6.8 ns
+     (GCC), 18–19 → 5.9–6.1 ns (Clang).
+   - `benchmark_geometry`: det3 1.97x (GCC) / 1.73x (Clang), det4 2.14x / 1.92x; the
+     other workloads are unchanged.
+   - Section C's `library` column above predates this change.
+   - `mpz_dot_product` is not done yet.
 3. **Consider hardware `divq` / `_udiv128` for single-limb divisors on x86-64**, as a small
    helper in `bitops64.h`. Before enabling it unconditionally, measure on a Skylake-class
    and a Zen 2 machine, and keep the preinverted path on AArch64.

@@ -2770,6 +2770,51 @@ mpz_mul_aors_mul (mpz_t r,
       return;
     }
 
+  /* Single-limb operands, the shape of every 2x2 minor of a matrix with
+     word-sized entries: form both products as two-limb values in registers
+     and combine them there, skipping mpn_mul, the scratch buffers and the
+     generic normalization.  |r| < 2^129, so it needs at most three limbs.
+     Every operand is read before r is written, preserving aliasing. */
+  if ((an | bn | cn | dn) == 1)
+    {
+      mp_limb_t p1, p0, q1, q0, r2, r1, r0;
+
+      gmp_umul_ppmm (p1, p0, a->_mp_d[0], b->_mp_d[0]);
+      gmp_umul_ppmm (q1, q0, c->_mp_d[0], d->_mp_d[0]);
+      psign = (a->_mp_size ^ b->_mp_size) < 0;
+      qsign = ((c->_mp_size ^ d->_mp_size) < 0) ^ (add == 0);
+
+      if (psign == qsign)
+	{
+	  /* |r| = p + q.  p1 <= B - 2, so p1 plus the low carry cannot
+	     wrap; only adding q1 can carry into a third limb. */
+	  r0 = p0 + q0;
+	  r1 = p1 + (r0 < p0);
+	  r1 += q1;
+	  r2 = r1 < q1;
+	}
+      else
+	{
+	  /* |r| = |p - q|, with the sign of the larger product. */
+	  if (p1 > q1 || (p1 == q1 && p0 >= q0))
+	    gmp_sub_ddmmss (r1, r0, p1, p0, q1, q0);
+	  else
+	    {
+	      gmp_sub_ddmmss (r1, r0, q1, q0, p1, p0);
+	      psign = qsign;
+	    }
+	  r2 = 0;
+	}
+
+      rn = r2 ? 3 : r1 ? 2 : r0 != 0;
+      rp = MPZ_REALLOC (r, 3);
+      rp[0] = r0;
+      rp[1] = r1;
+      rp[2] = r2;
+      r->_mp_size = psign ? -rn : rn;
+      return;
+    }
+
   if (an + bn > MINI_GMP_FUSED_LIMBS || cn + dn > MINI_GMP_FUSED_LIMBS)
     {
       /* Products exceed the stack scratch: generic path. */

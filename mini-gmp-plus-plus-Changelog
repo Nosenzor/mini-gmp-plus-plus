@@ -1,3 +1,32 @@
+2026-12-18: Romain Nosenzo <romain@h3d.ai> (with Claude)
+	Single-limb fast path for the fused 2x2 multiply-accumulate, the
+	outcome of a study of Boost.Int128 (Boost 1.93) for the library's
+	128-bit arithmetic.
+	* BOOST_INT128_STUDY.md, benchmarks/benchmark_int128.cpp: the study and
+	its benchmark (optional benchmark_int128 target, defined only when
+	MINI_GMP_PLUS_BOOST_INT128_INCLUDE_DIR finds boost/int128.hpp).  Boost
+	forwards to native __int128 for multiplication on GCC/Clang, so it
+	cannot speed up the limb kernels, and it is C++-only; the gains it
+	pointed to need no Boost.
+	* mini-gmp.c (mpz_mul_aors_mul): when a, b, c and d are all single
+	limbs (every 2x2 minor of a matrix with word-sized entries), form both
+	products with gmp_umul_ppmm and combine them in registers, skipping
+	mpn_mul, the stack scratch and the generic normalization.  Plain C on
+	the existing macros, so MSVC (_umul128) gets it too.  mpz_mul_add_mul
+	and mpz_mul_sub_mul on single-limb operands: 29-38 -> 6.5-6.8 ns (GCC),
+	18-19 -> 5.9-6.1 ns (Clang).
+	* tests/t-fused.c (test_mul_aors_mul_single_limb): the random test
+	almost never draws four single-limb operands, so this shape is now
+	tested on its own: edge-case limbs (2^32, 2^63 and 2^64 boundaries,
+	carries into a third limb, exact cancellation), every sign
+	combination, add and sub, and r aliasing each operand.  It catches
+	dropped-carry bugs in the new path that the existing test misses.
+	Geometry benchmark, Release, non-SIMD, x86-64, min of 10 interleaved
+	rounds, checksums unchanged: det3 (64-bit entries) 130.9 -> 66.5 ns/op
+	(1.97x) with GCC 13, 93.4 -> 54.0 (1.73x) with Clang 18; det4 (48-bit
+	entries) 514.4 -> 240.1 (2.14x) and 338.9 -> 176.1 (1.92x).  Other
+	workloads, whose operands are wider, are unchanged within noise.
+
 2026-10-01: Romain Nosenzo <romain@h3d.ai> (with Claude)
 	Release 1.1.1.  One bugfix; no API, ABI, or packaging changes.
 	* MiniMPF.hpp: MiniMPF(double) no longer converts the 53-bit mantissa
