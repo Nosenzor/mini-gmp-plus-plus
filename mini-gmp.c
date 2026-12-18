@@ -5472,6 +5472,15 @@ mpz_set_str (mpz_t r, const char *sp, int base)
   sign = (*sp == '-');
   sp += sign;
 
+  /* As in GMP, a digit must follow the sign: white space there used to be
+     skipped, and with base 0 the prefix detection below then saw the
+     space, so "- 012" read as decimal 12 while "-012" is octal. */
+  if (sign && isspace ((unsigned char) *sp))
+    {
+      r->_mp_size = 0;
+      return -1;
+    }
+
   if (base == 0)
     {
       if (sp[0] == '0')

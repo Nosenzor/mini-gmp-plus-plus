@@ -79,6 +79,13 @@ test_small (void)
     { "0b", NULL },
     { "0z", NULL },
     { "-", NULL },
+    /* As in GMP, a digit must follow the sign: mini-gmp used to skip white
+       space there, and with base 0 then read "- 012" as decimal (found by
+       fuzz/fuzz_str).  */
+    { "- 1", NULL },
+    { " -\t7", NULL },
+    { "- 012", NULL },
+    { "- 0x1f", NULL },
     { "-0x ", NULL },
     { "0|1", NULL },
     { "4+4", NULL },
