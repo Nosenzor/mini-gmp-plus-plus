@@ -1,3 +1,7 @@
+// This test checks everything with assert(); keep it active in Release and
+// RelWithDebInfo builds (which define NDEBUG), or the test checks nothing.
+#undef NDEBUG
+
 #include "../MiniMPF.hpp"
 
 #include <cassert>

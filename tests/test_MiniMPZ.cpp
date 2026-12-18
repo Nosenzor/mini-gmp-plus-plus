@@ -2,6 +2,10 @@
 // Created by Romain Nosenzo on 21/11/2025.
 //
 // test_MiniMPZ.cpp
+// This test checks everything with assert(); keep it active in Release and
+// RelWithDebInfo builds (which define NDEBUG), or the test checks nothing.
+#undef NDEBUG
+
 #include "../MiniMPZ.hpp"
 #include "geometry_workloads.hpp"
 #include <iostream>

@@ -213,6 +213,22 @@ if(NOT DEFINED VCPKG_TARGET_TRIPLET AND NOT CMAKE_CROSSCOMPILING)
     else()
         target_compile_definitions(benchmark_geometry PRIVATE MINI_GMP_PLUS_BENCHMARK_VARIANT=\"non-SIMD\")
     endif()
+
+    # Study benchmark: native unsigned __int128 vs Boost.Int128 (header-only,
+    # Boost >= 1.93) inside the library's 128-bit kernels (see
+    # BOOST_INT128_STUDY.md).  Only defined when boost/int128.hpp is found, e.g.
+    # -DMINI_GMP_PLUS_BOOST_INT128_INCLUDE_DIR=<boostorg/int128>/include.
+    find_path(MINI_GMP_PLUS_BOOST_INT128_INCLUDE_DIR
+        NAMES boost/int128.hpp
+        DOC "Directory containing boost/int128.hpp (Boost >= 1.93), for benchmark_int128")
+    if(MINI_GMP_PLUS_BOOST_INT128_INCLUDE_DIR)
+        add_executable(benchmark_int128 EXCLUDE_FROM_ALL benchmarks/benchmark_int128.cpp)
+        target_include_directories(benchmark_int128 PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests
+            ${MINI_GMP_PLUS_BOOST_INT128_INCLUDE_DIR})
+        target_link_libraries(benchmark_int128 mini-gmp-plus-plus)
+        target_compile_features(benchmark_int128 PRIVATE cxx_std_14)
+    endif()
 endif()
 
 if(MINI_GMP_PLUS_WITH_TESTS)

@@ -1,3 +1,8 @@
+// Most tests here check with assert(); keep it active in Release and
+// RelWithDebInfo builds (which define NDEBUG), or those tests check nothing.
+// The dot-product tests also count failures into the exit code.
+#undef NDEBUG
+
 #include "../MiniMPF.hpp"
 
 #include <array>
