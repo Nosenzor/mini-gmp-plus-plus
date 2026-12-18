@@ -207,6 +207,34 @@
       }
     },
     {
+      "name": "fuzz",
+      "displayName": "libFuzzer + ASan + UBSan (SIMD)",
+      "description": "Differential fuzz targets against system GMP (clang only, see fuzz/README.md); keeps mini-gmp's internal asserts on",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_C_FLAGS_RELWITHDEBINFO": "-O1 -g",
+        "CMAKE_CXX_FLAGS_RELWITHDEBINFO": "-O1 -g",
+        "CMAKE_C_FLAGS": "-fsanitize=fuzzer-no-link,address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer",
+        "CMAKE_CXX_FLAGS": "-fsanitize=fuzzer-no-link,address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer",
+        "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=address,undefined",
+        "BUILD_SHARED_LIBS": "OFF",
+        "MINI_GMP_ENABLE_SIMD": "ON",
+        "MINI_GMP_PLUS_BUILD_FUZZERS": "ON"
+      }
+    },
+    {
+      "name": "fuzz-nosimd",
+      "displayName": "libFuzzer + ASan + UBSan (no SIMD)",
+      "description": "Same as fuzz, SIMD off",
+      "inherits": "fuzz",
+      "cacheVariables": {
+        "MINI_GMP_ENABLE_SIMD": "OFF"
+      }
+    },
+    {
       "name": "msbuild-vcpkg",
       "displayName": "MSBuild (Visual Studio 2022 + vcpkg)",
       "description": "Multi-config build for Windows with vcpkg toolchain",
@@ -306,6 +334,16 @@
       "displayName": "Build TSan (no SIMD)"
     },
     {
+      "name": "fuzz",
+      "configurePreset": "fuzz",
+      "displayName": "Build fuzz targets (SIMD)"
+    },
+    {
+      "name": "fuzz-nosimd",
+      "configurePreset": "fuzz-nosimd",
+      "displayName": "Build fuzz targets (no SIMD)"
+    },
+    {
       "name": "msbuild-vcpkg",
       "configurePreset": "msbuild-vcpkg",
       "displayName": "Build MSBuild (Visual Studio 2022)"
@@ -367,6 +405,14 @@
     {
       "name": "tsan-nosimd",
       "configurePreset": "tsan-nosimd"
+    },
+    {
+      "name": "fuzz",
+      "configurePreset": "fuzz"
+    },
+    {
+      "name": "fuzz-nosimd",
+      "configurePreset": "fuzz-nosimd"
     }
   ]
 }
