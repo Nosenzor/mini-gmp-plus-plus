@@ -51,6 +51,11 @@ As compared to `mini-gmp`, `mini-gmp-plus-plus` has the following differences:
   and declares it (through `pkgconf`) so that
   [tests/CMakeLists.txt](tests/CMakeLists.txt) sees it. Note that `gmp`
   is only needed if you want to run the non-regression testsuite.
+- [fuzz/](fuzz/README.md) holds differential fuzz targets (libFuzzer, Linux and
+  clang) that run random programs on mini-gmp-plus-plus and on GMP and stop at
+  the first difference; `MiniMPF` is checked against exact rational
+  arithmetic. The [fuzz action](.github/workflows/fuzz.yml) runs them on every
+  pull request and, for longer, every night.
 
 Benchmarking geometry workloads
 -------------------------------

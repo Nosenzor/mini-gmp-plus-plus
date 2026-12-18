@@ -1,4 +1,60 @@
 2026-12-18: Romain Nosenzo <romain@h3d.ai> (with Claude)
+	Differential fuzzing against GMP, run in CI, and the eleven bugs it
+	found.  Results change only where they were wrong or differed from
+	GMP; no API or ABI change.
+	* fuzz/: four libFuzzer targets (CMake option
+	MINI_GMP_PLUS_BUILD_FUZZERS, presets fuzz and fuzz-nosimd: clang
+	with ASan and UBSan).  fuzz_mpz, fuzz_str and fuzz_mpq run random
+	programs of mpz, string and mpq operations on mini-gmp-plus-plus and
+	on GMP in lockstep, and stop at the first difference.  fuzz_minimpf
+	checks MiniMPF against exact rational arithmetic (GMP mpq_t).
+	fuzz/README.md explains how to run them, reproduce a failure and add
+	an operation.  ctest --preset fuzz runs a short smoke test of each.
+	* .github/workflows/fuzz.yml: every pull request fuzzes each target
+	for 2 minutes.  A nightly run fuzzes each for 30 minutes, with SIMD
+	on and off, and keeps a minimized corpus in the Actions cache.  A
+	failing input is uploaded, and the job summary says how to
+	reproduce it.
+	* mini-gmp.c (mpz_divisible_p, mpz_divisible_ui_p): a zero divisor
+	aborted with "Divide by zero"; as in GMP, only 0 is divisible by 0.
+	* mini-gmp.c (mpz_import): count or size 0 formed out-of-range
+	pointers (undefined behaviour); the result is now 0.
+	* mini-gmp.c (mpz_realloc, stack buffer): mpz_realloc2 shrinking a
+	heap-allocated value to the buffer size leaked the heap block; the
+	value now moves back into the buffer.
+	* mini-gmp.c (mpz_invert): modulo +-1 returned 0; GMP returns 1 with
+	inverse 0.
+	* mini-gmp.c (mpz_gcd_ui): with v = 0 returned 0 instead of |u| when
+	it fits in an unsigned long.
+	* mini-gmp.c (mpz_gcdext): s was -sgn(u) when |v| = 2g (and t
+	symmetrically); GMP's manual specifies sgn(u).
+	* mini-gmp.c (mpz_set_str): white space between the sign and the
+	digits was accepted ("- 1"), and in base 0 "- 012" read as decimal;
+	GMP rejects it.  mpq_set_str follows.
+	* mini-gmp.c (mpz_mul, mpz_mul_ui, stack buffer): the overlap test
+	sized operands by _mp_alloc, which is 0 for a read-only view, so
+	mpq_sub (r, a, r) (which passes a view of r) wrote over the limbs it
+	was reading: a wrong result, or a use-after-free.
+	* mini-mpq.c (mpq_get_d): subnormal results were rounded to nearest
+	instead of truncated (2^-1024 - 2^-1152 gave 2^-1024), and tiny
+	negative values gave -0.0 instead of +0.0.
+	* MiniMPF.hpp (LowerBound, UpperBound): a negative value whose
+	Estimate() was a power of two could lie below LowerBound(); the
+	bounds are now the doubles next to Estimate(), never wider than
+	before.  (Estimate, GetLog2): a mantissa wider than the double range
+	gave infinity even for values inside it (2^1000 + 2^-100); the
+	mantissa is truncated to 64 bits first.
+	* tests/t-div.c, t-import.c, t-limbs.c, t-gcd.c, t-str.c,
+	t-mpq_addsub.c, t-mpq_double.c, test_MiniMPF.cpp: a regression test
+	for each fix, each seen failing before it.  t-gcd now checks the
+	exact gcdext cofactors the GMP manual defines for every pair in
+	[-70, 70]^2, also scaled to several limbs.
+	* Not fixed, pending a decision: in base 0 GMP accepts a bare "0x"
+	or "0b" prefix with no digits as 0, which mini-gmp rejects (upstream
+	mini-gmp's tests require the rejection).  fuzz_str tolerates only
+	this difference.
+
+2026-12-18: Romain Nosenzo <romain@h3d.ai> (with Claude)
 	Test-suite gaps, plus one behaviour change in MiniMPZ: unsupported
 	bases now throw instead of being undefined.  No ABI change.
 	* tests/test_MiniMPZ.cpp, tests/test_MiniMPF.cpp,
