@@ -1,3 +1,7 @@
+// This test checks everything with assert(); keep it active in Release and
+// RelWithDebInfo builds (which define NDEBUG), or the test checks nothing.
+#undef NDEBUG
+
 #include "../MiniMPF.hpp"
 
 #include <cassert>
@@ -16,17 +20,17 @@ void test_default_and_sign() {
     assert(z.IsZero());
     assert(!z.IsPositive());
     assert(!z.IsNegative());
-    assert(z.Sign() == ZERO);
+    assert(z.Sign() == 0);
 
     MiniMPF p(MiniMPZ(7L), 0);
     assert(p.IsPositive());
     assert(!p.IsNegative());
-    assert(p.Sign() == POSITIVE);
+    assert(p.Sign() == 1);
 
     MiniMPF n(MiniMPZ(-11L), 0);
     assert(!n.IsPositive());
     assert(n.IsNegative());
-    assert(n.Sign() == NEGATIVE);
+    assert(n.Sign() == -1);
 
     n.FlipSign();
     assert(n.IsPositive());
