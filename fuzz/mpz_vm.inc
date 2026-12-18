@@ -15,6 +15,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "fz_bridge.inc"
+
 struct FZ_P (vm)
 {
   mpz_t r[FZ_NREGS];
@@ -44,28 +46,13 @@ FZ_P (vm_free) (FZ_P (vm) *vm)
 void
 FZ_P (vm_load) (FZ_P (vm) *vm, int reg, const fz_int *x)
 {
-  mpz_ptr z = vm->r[reg];
-  if (x->n == 0)
-    mpz_set_ui (z, 0);
-  else
-    {
-      mp_limb_t *p = mpz_limbs_write (z, (mp_size_t) x->n);
-      memcpy (p, x->limbs, x->n * sizeof p[0]);
-      mpz_limbs_finish (z, x->sign < 0 ? -(mp_size_t) x->n
-			: (mp_size_t) x->n);
-    }
+  FZ_P (z_load) (vm->r[reg], x);
 }
 
 void
 FZ_P (vm_store) (const FZ_P (vm) *vm, int reg, fz_int *x)
 {
-  mpz_srcptr z = vm->r[reg];
-  size_t i, n = mpz_size (z);
-  fz_int_check_size (n);
-  x->n = n;
-  x->sign = mpz_sgn (z);
-  for (i = 0; i < n; i++)
-    x->limbs[i] = mpz_getlimbn (z, (mp_size_t) i);
+  FZ_P (z_store) (vm->r[reg], x);
 }
 
 void
@@ -82,22 +69,6 @@ static size_t
 FZ_P (bits) (mpz_srcptr x)
 {
   return mpz_sgn (x) ? mpz_sizeinbase (x, 2) : 0;
-}
-
-static int
-FZ_P (str_base) (unsigned byte)
-{
-  /* 2..62 and -2..-36 (upper-case digits): 96 bases.  */
-  unsigned k = byte % 96;
-  return k < 61 ? (int) k + 2 : -(int) (k - 61 + 2);
-}
-
-static void
-FZ_P (free_str) (char *s)
-{
-  void (*freefunc) (void *, size_t);
-  mp_get_memory_functions (NULL, NULL, &freefunc);
-  freefunc (s, strlen (s) + 1);
 }
 
 int
@@ -471,7 +442,7 @@ FZ_P (vm_exec) (FZ_P (vm) *vm, const fz_insn *in, fz_out *out)
 
     case FZ_MPZ_OP_get_str:
       {
-	int base = FZ_P (str_base) (in->r[1]);
+	int base = fz_str_base (in->r[1]);
 	if (in->r[4] & 0x20)
 	  {
 	    char *s = mpz_get_str (NULL, base, a);

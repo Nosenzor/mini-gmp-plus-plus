@@ -37,3 +37,4 @@ function(mini_gmp_plus_add_fuzzer name)
 endfunction()
 
 mini_gmp_plus_add_fuzzer(fuzz_mpz SOURCES fuzz_mpz.c mpz_vm_mini.c mpz_vm_gmp.c)
+mini_gmp_plus_add_fuzzer(fuzz_str SOURCES fuzz_str.c str_side_mini.c str_side_gmp.c)

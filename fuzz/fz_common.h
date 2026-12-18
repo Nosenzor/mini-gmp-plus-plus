@@ -92,6 +92,10 @@ long fz_simm (const fz_insn *in);
 /* The immediate's bits as a double (any value, NaN included).  */
 double fz_dimm (const fz_insn *in);
 
+/* An output base for mpz_get_str / mpq_get_str: 2..62, or -2..-36
+   (upper-case digits).  */
+int fz_str_base (unsigned byte);
+
 #ifdef __cplusplus
 }
 #endif

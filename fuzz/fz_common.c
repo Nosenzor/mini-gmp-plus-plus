@@ -279,3 +279,10 @@ fz_dimm (const fz_insn *in)
   memcpy (&d, &bits, sizeof d);
   return d;
 }
+
+int
+fz_str_base (unsigned byte)
+{
+  unsigned k = byte % 96; /* 61 positive bases, then 35 negative ones */
+  return k < 61 ? (int) k + 2 : -(int) (k - 61 + 2);
+}
