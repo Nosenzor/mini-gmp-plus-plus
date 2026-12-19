@@ -64,12 +64,6 @@
 2026-12-18: Romain Nosenzo <romain@h3d.ai> (with Claude)
 	Test-suite gaps, plus one behaviour change in MiniMPZ: unsupported
 	bases now throw instead of being undefined.  No ABI change.
-	* tests/test_MiniMPZ.cpp, tests/test_MiniMPF.cpp,
-	tests/test_MiniMPF_stress.cpp: their checks are assert()-based, and
-	every CI configuration (Release, and RelWithDebInfo for the
-	sanitizers) defines NDEBUG, so about 200 checks compiled to nothing:
-	a test with a wrong expected value still passed.  Each file now
-	starts with #undef NDEBUG.
 	* MiniMPZ.hpp: the string constructor rejects a base other than 0 or
 	2..62 with std::invalid_argument.  mini-gmp only assert()s the base,
 	so Release builds parsed with a meaningless base.  to_string() throws
@@ -109,6 +103,65 @@
 	* test_simd_compatibility/CMakeLists.txt: removed.  Nothing built it,
 	and it named sources that are not in that directory; the test is
 	built from tests/CMakeLists.txt.
+
+2026-12-18: Romain Nosenzo <romain@h3d.ai> (with Claude)
+	Single-limb fast path for mpz_dot_product, and the wrapper tests'
+	assert() checks kept active in Release builds.
+	* mini-gmp.c (mpz_dot_product): when every term has a zero operand or
+	two single-limb operands, sum the 128-bit products in a three-limb
+	two's complement accumulator held in registers (a negative term is
+	added as its complement plus one), skipping the per-term mpn_mul and
+	accumulator adds; the n <= 64 limit keeps |sum| below 2^134.  The
+	validation loop now keeps the largest product size with a branch-free
+	max, which decides both the existing size limit and the new path:
+	tracking a separate flag there made GCC generate a slower multi-limb
+	path.  Plain C, so MSVC gets it too.  Single-limb operands, min of 6
+	interleaved rounds: n=3 31-38 -> 12.2-14.5 ns, n=8 82-100 -> 28-32 ns
+	(GCC 13, 2.4-3.2x); n=3 34-36 -> 11.9-12.6 ns, n=8 93-103 -> 30 ns
+	(Clang 18, 2.7-3.4x).  Two-limb operands (geometry dot4) unchanged
+	within the 2-3% noise of this machine.
+	* tests/t-fused.c (test_dot_product_single_limb): edge-case limbs,
+	every sign pattern for n = 2, full 64-bit limbs for n = 1..70 (beyond
+	the 64-term limit), random lengths and signs, exact cancellation, one
+	operand wider than a limb, and r aliasing an input.  set_limb now
+	leaves a stale non-zero limb behind a zero value, so a path that reads
+	the limbs of a zero operand fails.  The new test catches wrong carries
+	in the final negation that the existing test misses.
+	* tests/test_MiniMPZ.cpp, tests/test_MiniMPF.cpp,
+	tests/test_MiniMPF_stress.cpp: #undef NDEBUG before the includes.
+	These tests check with assert(), which Release and RelWithDebInfo
+	compiled away, so there they passed without checking anything (only
+	the dot-product tests in test_MiniMPF.cpp count failures into the
+	exit code).
+
+2026-12-18: Romain Nosenzo <romain@h3d.ai> (with Claude)
+	Single-limb fast path for the fused 2x2 multiply-accumulate, the
+	outcome of a study of Boost.Int128 (Boost 1.93) for the library's
+	128-bit arithmetic.
+	* BOOST_INT128_STUDY.md, benchmarks/benchmark_int128.cpp: the study and
+	its benchmark (optional benchmark_int128 target, defined only when
+	MINI_GMP_PLUS_BOOST_INT128_INCLUDE_DIR finds boost/int128.hpp).  Boost
+	forwards to native __int128 for multiplication on GCC/Clang, so it
+	cannot speed up the limb kernels, and it is C++-only; the gains it
+	pointed to need no Boost.
+	* mini-gmp.c (mpz_mul_aors_mul): when a, b, c and d are all single
+	limbs (every 2x2 minor of a matrix with word-sized entries), form both
+	products with gmp_umul_ppmm and combine them in registers, skipping
+	mpn_mul, the stack scratch and the generic normalization.  Plain C on
+	the existing macros, so MSVC (_umul128) gets it too.  mpz_mul_add_mul
+	and mpz_mul_sub_mul on single-limb operands: 29-38 -> 6.5-6.8 ns (GCC),
+	18-19 -> 5.9-6.1 ns (Clang).
+	* tests/t-fused.c (test_mul_aors_mul_single_limb): the random test
+	almost never draws four single-limb operands, so this shape is now
+	tested on its own: edge-case limbs (2^32, 2^63 and 2^64 boundaries,
+	carries into a third limb, exact cancellation), every sign
+	combination, add and sub, and r aliasing each operand.  It catches
+	dropped-carry bugs in the new path that the existing test misses.
+	Geometry benchmark, Release, non-SIMD, x86-64, min of 10 interleaved
+	rounds, checksums unchanged: det3 (64-bit entries) 130.9 -> 66.5 ns/op
+	(1.97x) with GCC 13, 93.4 -> 54.0 (1.73x) with Clang 18; det4 (48-bit
+	entries) 514.4 -> 240.1 (2.14x) and 338.9 -> 176.1 (1.92x).  Other
+	workloads, whose operands are wider, are unchanged within noise.
 
 2026-12-17: Romain Nosenzo <romain@h3d.ai> (with Claude)
 	Two correctness fixes in the MiniMPF dot-product helpers, neither of

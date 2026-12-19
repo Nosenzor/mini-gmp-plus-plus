@@ -2,10 +2,8 @@
 // Created by Romain Nosenzo on 21/11/2025.
 //
 // test_MiniMPZ.cpp
-
-// The checks in this file are assert()-based.  CI builds Release and
-// RelWithDebInfo, which define NDEBUG and would compile them all away, so
-// keep assert() active whatever the build type.  Must precede every include.
+// This test checks everything with assert(); keep it active in Release and
+// RelWithDebInfo builds (which define NDEBUG), or the test checks nothing.
 #undef NDEBUG
 
 #include "../MiniMPZ.hpp"
