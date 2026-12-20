@@ -70,6 +70,10 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write # attaching the tarball to the release on tags
+    # A step's if: cannot read secrets, so the job exposes only whether
+    # NPM_TOKEN is set; the token itself reaches the publish step alone.
+    env:
+      HAS_NPM_TOKEN: ${{ secrets.NPM_TOKEN != '' }}
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
@@ -114,8 +118,17 @@ jobs:
         with:
           files: ${{ steps.pack.outputs.tarball }}
 
+      # npm ignores NODE_AUTH_TOKEN on its own: setup-node writes the .npmrc
+      # that passes it to the registry.
+      - name: Set up npm registry auth
+        if: env.HAS_NPM_TOKEN == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
       - name: Publish to npm
-        if: ${{ secrets.NPM_TOKEN != '' }}
+        if: env.HAS_NPM_TOKEN == 'true'
         working-directory: npm-pack
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

@@ -4,12 +4,25 @@ name: Pages (WASM demo)
 # page (web/) to GitHub Pages. The deployed site is fully self-contained:
 # index.html + app.js + the freshly built mini-gmp-plus-plus.{js,wasm}.
 #
+# Pull requests that touch these files only build and smoke-test the site;
+# it is deployed only from main (pushes, or a manual run on main), the
+# only branch the github-pages environment lets deploy by default.
+#
 # One-time repository setup: Settings -> Pages -> Build and deployment ->
-# Source must be set to "GitHub Actions".
+# Source must be set to "GitHub Actions".  Until then the deploy job fails
+# with "Failed to create deployment (status: 404)".
 
 on:
   push:
-    branches: [main, feat/wasm-emscripten]
+    branches: [main]
+    paths:
+      - 'web/**'
+      - 'Wasm/**'
+      - 'cmake/emscripten/**'
+      - 'CMakeLists.txt'
+      - 'CMakePresets.json'
+      - '.github/workflows/pages.yml'
+  pull_request:
     paths:
       - 'web/**'
       - 'Wasm/**'
@@ -22,21 +35,17 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request cancels its older run.  Deployments share
+# one group and are never cancelled mid-way, as GitHub recommends for Pages.
 concurrency:
-  group: pages-${{ github.workflow }}
-  cancel-in-progress: true
+  group: pages-${{ github.event_name == 'pull_request' && github.ref || 'deploy' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  deploy:
-    name: Build WASM demo and deploy
+  build:
+    name: Build WASM demo
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
 
     steps:
       - name: Checkout source
@@ -80,10 +89,25 @@ jobs:
           ls -lah site
 
       - name: Upload Pages artifact
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@v3
         with:
           path: site
 
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
