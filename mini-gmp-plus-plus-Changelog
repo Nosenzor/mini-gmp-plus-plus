@@ -1,4 +1,29 @@
 2026-12-20: Romain Nosenzo <romain@h3d.ai> (with Claude)
+	The shared library now exports only declarations marked
+	MINI_GMP_PLUS_API on Linux and macOS, as on Windows, so code that
+	uses a declaration without the marker fails to link in the Linux and
+	macOS CI jobs too, not only in the Windows ones.  No API change;
+	Release builds export the same symbols as before.
+	* CMakeLists.txt: shared builds with GCC or Clang, outside Windows
+	and Cygwin, compile the library with hidden visibility
+	(C_VISIBILITY_PRESET, CXX_VISIBILITY_PRESET,
+	VISIBILITY_INLINES_HIDDEN).  Before, they exported every external
+	symbol, so mp_bits_per_limb, declared without the marker, linked on
+	Linux and macOS and failed only in the Windows jobs.  On Linux,
+	removing the marker from mp_bits_per_limb now breaks t-gcd and
+	t-limbs in preset release-nosimd-tests, and removing it from
+	mpz_get_str breaks 36 test programs, C and C++.  No new preset or CI
+	job: the release and sanitize jobs build this way.  With GCC 13 on
+	x86-64, Release, RelWithDebInfo and Debug libraries export the same
+	198 symbols as before, with SIMD on or off and with each mpz storage
+	layout, except that Debug builds with SIMD no longer export 40 weak
+	xsimd template instantiations, which are not part of the API.
+	Static builds (BUILD_SHARED_LIBS=OFF, so also the fuzz presets) are
+	unchanged: MINI_GMP_PLUS_API is empty there, and hidden visibility
+	would hide the whole API from a shared library that links the
+	archive in.
+
+2026-12-20: Romain Nosenzo <romain@h3d.ai> (with Claude)
 	WebAssembly build: the library and the MiniMPZ and MiniMPF wrappers
 	compiled with Emscripten and exposed to JavaScript through embind.
 	No change to the desktop build.

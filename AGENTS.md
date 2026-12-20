@@ -27,6 +27,7 @@
 - `MiniMPZ` binary operators return by value via local `result` and `mpz_*` call; compound ops mutate `*this` and return reference.
 - Move operations in `MiniMPZ` raw-copy the underlying `__mpz_struct` then `mpz_init` the moved-from object.
 - For C-level behavior changes, preserve GMP compatibility expectations validated by paired mini-gmp-plus-plus vs GMP tests.
+- Mark every public declaration in `mini-gmp.h` / `mini-mpq.h` with `MINI_GMP_PLUS_API`, variables included. Shared builds use hidden visibility on GCC/Clang (`CMakeLists.txt`), so code that uses an unmarked declaration fails to link on Linux and macOS, as on Windows.
 
 ## Integration and Packaging
 - Consumer contract is CMake package usage: `find_package(mini-gmp-plus-plus CONFIG REQUIRED)` + `target_link_libraries(... mini-gmp-plus-plus::mini-gmp-plus-plus)` (see `usage`, `example_CMakeLists.txt`).
