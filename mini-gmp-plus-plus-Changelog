@@ -1,3 +1,11 @@
+2026-12-20: Romain Nosenzo <romain@h3d.ai> (with Claude)
+	* mini-gmp.h (mp_bits_per_limb): the declaration lacked
+	MINI_GMP_PLUS_API, so the Windows DLL did not export the variable
+	and a program that reads it failed to link.  t-gcd and t-limbs,
+	which use it since 2026-12-18, broke the Windows CI build.  A Linux
+	build with hidden symbol visibility, which exports only marked
+	declarations, failed the same way and now links.
+
 2026-12-18: Romain Nosenzo <romain@h3d.ai> (with Claude)
 	Differential fuzzing against GMP, run in CI, and the eleven bugs and
 	one deliberate upstream difference it found.  Results change only
