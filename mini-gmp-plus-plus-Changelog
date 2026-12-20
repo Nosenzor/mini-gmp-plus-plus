@@ -24,6 +24,26 @@
 	archive in.
 
 2026-12-20: Romain Nosenzo <romain@h3d.ai> (with Claude)
+	WebAssembly build: the library and the MiniMPZ and MiniMPF wrappers
+	compiled with Emscripten and exposed to JavaScript through embind.
+	No change to the desktop build.
+	* CMakePresets.json (wasm-release), cmake/emscripten/: a toolchain
+	wrapper that finds the emsdk.  Under Emscripten the library is
+	static and SIMD is off.
+	* Wasm/: the embind bindings, TypeScript declarations, a Node smoke
+	test and the npm package manifest (mini-gmp-plus-plus-wasm).
+	Values must be freed with delete(), and an invalid string, an
+	unsupported base or a division by zero aborts the module instead of
+	throwing.  Wasm/README.md and the declarations say both.
+	* web/: a big-integer calculator.  It checks its inputs before
+	calling the module and frees every value.
+	* .github/workflows/build.yml (wasm job): builds the module with
+	emsdk 6.0.10 and runs the smoke test.  pages.yml builds the demo on
+	pull requests and deploys it to GitHub Pages from main.
+	release-wasm.yml packs the npm package on v*.*.* tags, attaches it to
+	the release, and publishes it when the NPM_TOKEN secret is set.
+
+2026-12-20: Romain Nosenzo <romain@h3d.ai> (with Claude)
 	* mini-gmp.h (mp_bits_per_limb): the declaration lacked
 	MINI_GMP_PLUS_API, so the Windows DLL did not export the variable
 	and a program that reads it failed to link.  t-gcd and t-limbs,
