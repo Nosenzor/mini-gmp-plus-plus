@@ -168,6 +168,25 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang" AND NOT APPLE)
     target_compile_options(mini-gmp-plus-plus PRIVATE -fno-semantic-interposition)
 endif()
 
+# Export only the declarations marked MINI_GMP_PLUS_API, as the Windows DLL
+# does.  By default GCC and Clang export every external symbol, so a public
+# declaration without the marker linked on Linux and macOS and failed only on
+# Windows (mp_bits_per_limb, 2026-12-20).  With hidden visibility, a test,
+# benchmark or program that uses an unmarked declaration fails to link here
+# too.  Release builds export the same symbols as before; Debug builds with
+# SIMD no longer export xsimd's template instantiations.  Static builds are
+# left alone: MINI_GMP_PLUS_API is empty there, so hidden visibility would
+# hide the whole API from a shared library that links the archive in.
+get_target_property(mini_gmp_plus_type mini-gmp-plus-plus TYPE)
+if(mini_gmp_plus_type STREQUAL "SHARED_LIBRARY"
+   AND CMAKE_C_COMPILER_ID MATCHES "GNU|Clang" AND NOT WIN32 AND NOT CYGWIN)
+    set_target_properties(mini-gmp-plus-plus PROPERTIES
+        C_VISIBILITY_PRESET hidden
+        CXX_VISIBILITY_PRESET hidden
+        VISIBILITY_INLINES_HIDDEN ON
+    )
+endif()
+
 # Optional: build the library without stack-smashing protection.  Selected
 # hot functions already opt out individually (see MINI_GMP_NO_STACK_PROTECTOR
 # in mini-gmp.c); disabling it library-wide is worth a further ~5-10% on
