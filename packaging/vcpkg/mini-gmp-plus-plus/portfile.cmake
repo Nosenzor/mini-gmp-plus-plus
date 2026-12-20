@@ -2,7 +2,7 @@ vcpkg_from_github(
     OUT_SOURCE_PATH SOURCE_PATH
     REPO Nosenzor/mini-gmp-plus-plus
     REF "v${VERSION}"
-    SHA512 ba1de484f5edfe486aec9ce5720fa0004a934b3844e847715cba215ec3b8b8dd0d8e89bbd327bdb6853bf12d2d3f2b431a987b50f9c697b5307edbe708dbc815
+    SHA512 ef5a905461b6ba9a45519b64686863bf1632b8dd020cbb755cf7b3ca2d1f236e5d33ff7863c3550a87aaa4b3663dc9e19fc1379694564fb839e1fe07b22512ea
     HEAD_REF main
 )
 
