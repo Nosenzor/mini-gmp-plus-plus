@@ -1,4 +1,20 @@
 2026-12-20: Romain Nosenzo <romain@h3d.ai> (with Claude)
+	Release 1.2.0.  Everything below since 1.1.1: the WebAssembly build
+	and its npm package, differential fuzzing against GMP and the bugs it
+	found, faster single-limb mpz_mul_add_mul / mpz_mul_sub_mul and
+	mpz_dot_product, and the MiniMPF dot-product fixes.  No API removal;
+	SOVERSION stays 1.  Behaviour changes, all toward GMP or toward
+	defined behaviour: mpz_set_str rejects white space between the sign
+	and the digits and reads a bare "0x" or "0b" prefix as 0 in base 0;
+	mpz_divisible_p and mpz_divisible_ui_p accept a zero divisor;
+	MiniMPZ throws std::invalid_argument for a base outside 0 and 2..62
+	(and to_string for one outside 2..62 and -2..-36).  The Windows DLL
+	now exports mp_bits_per_limb.
+	* CMakeLists.txt: PROJECT_VERSION 1.2.0.
+	* packaging/vcpkg/mini-gmp-plus-plus/vcpkg.json, Wasm/package.json:
+	version 1.2.0.
+
+2026-12-20: Romain Nosenzo <romain@h3d.ai> (with Claude)
 	The shared library now exports only declarations marked
 	MINI_GMP_PLUS_API on Linux and macOS, as on Windows, so code that
 	uses a declaration without the marker fails to link in the Linux and
