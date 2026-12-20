@@ -74,11 +74,17 @@ test_small (void)
     { "-0Xfdb90/05", "-1039248/5" },
     { "0b010/0X7fc47", "2/523335" },
     { "15/0X8167c", "15/530044" },
+    /* As in GMP, a base prefix needs no digits after it: "0x" or "0b"
+       alone, or followed only by white space, reads as 0.  Upstream
+       mini-gmp rejected these (found by fuzz/fuzz_str).  */
+    { "0x", "0" },
+    { "0b", "0" },
+    { "-0X/1", "0" },
+    { "0b\t/0x1", "0" },
     /* Some invalid inputs */
     { "", NULL },
-    { "0x", NULL },
-    { "0b", NULL },
     { "0z", NULL },
+    { "0x/0xg", NULL },
     { "-", NULL },
     { "/0x ", NULL },
     { "0|1", NULL },

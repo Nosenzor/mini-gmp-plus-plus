@@ -85,6 +85,58 @@ testcmpui ()
   mpq_clear (q2);
 }
 
+/* mpq_sub (r, a, r): mini-mpq passes -r as a read-only view of r's limbs,
+   whose _mp_alloc is 0.  mpz_mul's overlap check (mini-gmp-plus-plus)
+   sized operands by _mp_alloc, missed the overlap and wrote r's
+   denominator over the limbs it was reading: a wrong result, or a
+   use-after-free when r had to grow (found by fuzz/fuzz_mpq).  r's
+   denominator gets a large allocation first, so the old code fails
+   deterministically, not only under ASan.  */
+static void
+test_sub_self_view (void)
+{
+  unsigned k;
+  mpq_t a, r, copy, ref;
+
+  mpq_init (a);
+  mpq_init (copy);
+  mpq_init (ref);
+  for (k = 1; k <= 12; k++)
+    {
+      mpz_t den;
+      mpz_init (den);
+      mpq_init (r);
+      /* r = 1 / 3^(30 k): odd denominator of about k limbs, in a large
+	 block.  */
+      mpz_ui_pow_ui (den, 3, 30 * k);
+      mpz_realloc2 (mpq_denref (r), 64 * 64);
+      mpz_set (mpq_denref (r), den);
+      mpz_set_ui (mpq_numref (r), 1);
+      /* a = 1 / 2^(64 k): coprime denominators.  */
+      mpz_set_ui (mpq_numref (a), 1);
+      mpz_set_ui (mpq_denref (a), 0);
+      mpz_setbit (mpq_denref (a), 64 * k);
+
+      mpq_set (copy, r);
+      mpq_sub (ref, a, copy);
+      mpq_sub (r, a, r);
+      if (!mpq_equal (r, ref))
+	{
+	  fprintf (stderr, "mpq_sub (r, a, r) failed, k = %u\n", k);
+	  dump ("r num", mpq_numref (r));
+	  dump ("r den", mpq_denref (r));
+	  dump ("ref num", mpq_numref (ref));
+	  dump ("ref den", mpq_denref (ref));
+	  abort ();
+	}
+      mpq_clear (r);
+      mpz_clear (den);
+    }
+  mpq_clear (a);
+  mpq_clear (copy);
+  mpq_clear (ref);
+}
+
 void
 testmain (int argc, char **argv)
 {
@@ -94,6 +146,7 @@ testmain (int argc, char **argv)
   int tst;
 
   testcmpui ();
+  test_sub_self_view ();
   mpz_init (a);
   mpz_init (b);
   mpz_init (r);

@@ -17,6 +17,27 @@ private:
     MiniMPZ m_Mantisse;
     int m_Exponant{};
 
+    // The mantissa truncated toward zero to at most 64 bits, as a double
+    // (mpz_get_d truncates further, to 53 bits), and the exponent that goes
+    // with it.  Converting a wider mantissa directly would overflow to
+    // infinity even when the value is well inside the double range: adding
+    // numbers far apart, 2^1000 + 2^-100 is (2^1100 + 1) * 2^-100.
+    double truncated_mantissa(long& exponent) const {
+        exponent = m_Exponant;
+        const size_t bits = mpz_sizeinbase(m_Mantisse.get_mpz(), 2);
+        if (MINI_GMP_PLUS_EXPECT(bits <= 64, 1)) {
+            return m_Mantisse.to_double();
+        }
+        const mp_bitcnt_t shift = static_cast<mp_bitcnt_t>(bits - 64);
+        mpz_t top;
+        mpz_init(top);
+        mpz_tdiv_q_2exp(top, m_Mantisse.get_mpz(), shift);
+        const double result = mpz_get_d(top);
+        mpz_clear(top);
+        exponent += static_cast<long>(shift);
+        return result;
+    }
+
      // Normalize the floating point representation
      void normalize() {
          if (MINI_GMP_PLUS_EXPECT(m_Mantisse.sign() == 0, 0)) {
@@ -397,34 +418,34 @@ public:
         exponent = m_Exponant;
     }
 
+    // The value truncated toward zero to a double (subnormal results are
+    // rounded to nearest by ldexp); +-infinity when it overflows.
     double Estimate() const {
-        double result = m_Mantisse.to_double();
-        // Scale by power of 2 using ldexp
-        return std::ldexp(result, m_Exponant);
+        long exponent = 0;
+        const double mantissa = truncated_mantissa(exponent);
+        // Beyond +-2^20 ldexp overflows or underflows anyway: clamp so the
+        // exponent fits in an int.
+        const long limit = 1L << 20;
+        if (exponent > limit) exponent = limit;
+        if (exponent < -limit) exponent = -limit;
+        return std::ldexp(mantissa, static_cast<int>(exponent));
     }
 
+    // Bounds on the exact value.  Estimate() truncates the mantissa toward
+    // zero, and ldexp is exact except for subnormal results, where it rounds
+    // to nearest; either way the value is strictly less than one double away
+    // from Estimate(), so the neighbouring doubles enclose it.  (Moving by
+    // the gap ABOVE Estimate() was not enough for a negative value: below a
+    // power of two the gap is half as wide, and the subtraction could even
+    // round back to Estimate() itself.)  Estimate() is +-infinity only for
+    // |value| >= 2^1024, and then the bound on the side of zero is
+    // nextafter(+-infinity, 0) = +-DBL_MAX.
     double LowerBound() const {
-        const double val = Estimate();
-        if (!std::isfinite(val)) {
-            return val;
-        }
-        if (val == 0.0) {
-            return -std::numeric_limits<double>::denorm_min();
-        }
-        const double ulp = std::fabs(std::nextafter(val, std::numeric_limits<double>::infinity()) - val);
-        return val - ulp;
+        return std::nextafter(Estimate(), -std::numeric_limits<double>::infinity());
     }
 
     double UpperBound() const {
-        const double val = Estimate();
-        if (!std::isfinite(val)) {
-            return val;
-        }
-        if (val == 0.0) {
-            return std::numeric_limits<double>::denorm_min();
-        }
-        const double ulp = std::fabs(std::nextafter(val, std::numeric_limits<double>::infinity()) - val);
-        return val + ulp;
+        return std::nextafter(Estimate(), std::numeric_limits<double>::infinity());
     }
 
     size_t size() const {
@@ -435,8 +456,9 @@ public:
     double GetLog2() const {
         if (IsZero()) return -std::numeric_limits<double>::infinity();
         // log2(|mantisse|) + exponent
-        double log_mant = std::log2(std::abs(m_Mantisse.to_double()));
-        return log_mant + m_Exponant;
+        long exponent = 0;
+        const double log_mant = std::log2(std::abs(truncated_mantissa(exponent)));
+        return log_mant + static_cast<double>(exponent);
     }
 
      // Hash support

@@ -113,7 +113,9 @@ typedef __mpz_struct mpz_t[1];
 typedef __mpz_struct *mpz_ptr;
 typedef const __mpz_struct *mpz_srcptr;
 
-extern const int mp_bits_per_limb;
+/* Data needs the export marker too: without it a Windows DLL does not
+   export the variable, and a program that reads it fails to link.  */
+MINI_GMP_PLUS_API extern const int mp_bits_per_limb;
 
 MINI_GMP_PLUS_API void mpn_copyi (mp_ptr, mp_srcptr, mp_size_t);
 MINI_GMP_PLUS_API void mpn_copyd (mp_ptr, mp_srcptr, mp_size_t);

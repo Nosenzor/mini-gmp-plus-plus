@@ -1,4 +1,4 @@
-/* Exercise mpz_fac_ui and mpz_bin_uiui.
+/* Exercise mpz_fac_ui, mpz_mfac_uiui and mpz_bin_uiui.
 
 Copyright 2000-2002, 2012, 2013, 2017-2018 Free Software Foundation, Inc.
 
@@ -100,6 +100,55 @@ fac_smallexaustive (unsigned int limit)
   mpz_clear (r);
 }
 
+/* Test mpz_mfac_uiui (x, n, m), the m-multi-factorial
+   n (n-m) (n-2m) ... (product of the positive terms; 1 for n = 0),
+   with 0 <= n < limit and 1 <= m <= 9, against that product.  mpz_fac_ui
+   and mpz_2fac_ui cover only m = 1 and m = 2.  Also checks m = 0 and
+   m = ULONG_MAX, for which GMP returns n (1 for n = 0).  */
+void
+mfac_smallexaustive (unsigned int limit)
+{
+  mpz_t          want, got;
+  unsigned long  n, m, k;
+
+  mpz_init (want);
+  mpz_init (got);
+
+  for (m = 0; m <= 9; m++)
+    for (n = 0; n < limit; n++)
+      {
+	if (m == 0)
+	  mpz_set_ui (want, n + (n == 0));
+	else
+	  for (mpz_set_ui (want, 1), k = n; k > 0; k = (k > m) ? k - m : 0)
+	    mpz_mul_ui (want, want, k);
+
+	mpz_set_si (got, -3);
+	mpz_mfac_uiui (got, n, m);
+	if (mpz_cmp (got, want) != 0)
+	  {
+	    printf ("mpz_mfac_uiui(%lu, %lu) wrong\n", n, m);
+	    printf ("  got  "); mpz_out_str (stdout, 10, got); printf("\n");
+	    printf ("  want "); mpz_out_str (stdout, 10, want); printf("\n");
+	    abort ();
+	  }
+      }
+
+  for (n = 0; n < 4; n++)
+    {
+      mpz_mfac_uiui (got, n, ~0UL);
+      if (mpz_cmp_ui (got, n + (n == 0)) != 0)
+	{
+	  printf ("mpz_mfac_uiui(%lu, ULONG_MAX) wrong\n", n);
+	  printf ("  got  "); mpz_out_str (stdout, 10, got); printf("\n");
+	  abort ();
+	}
+    }
+
+  mpz_clear (want);
+  mpz_clear (got);
+}
+
 void checkWilson (mpz_t f, unsigned long n)
 {
   unsigned long m, a;
@@ -171,5 +220,6 @@ testmain (int argc, char *argv[])
 
   checkprimes(1009, 733, 277);
   fac_smallexaustive (limit);
+  mfac_smallexaustive (limit);
   bin_smallexaustive (limit);
 }

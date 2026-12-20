@@ -510,6 +510,76 @@ void test_dot_products_random_equal_exponents() {
               << kTrials << " trials\n";
 }
 
+// LowerBound() <= value <= UpperBound(), compared exactly (MiniMPF(double)
+// is exact).  Estimate() truncates the mantissa toward zero, so for a
+// negative value whose Estimate() is a power of two the value lies up to a
+// whole gap BELOW it, and that gap is twice the one above: LowerBound()
+// used to subtract the gap above, and the subtraction even rounded back to
+// Estimate() itself (found by fuzz/fuzz_minimpf).
+void check_encloses(const MiniMPF& v, const char* what) {
+    const double lo = v.LowerBound();
+    const double hi = v.UpperBound();
+    const bool lo_ok = std::isinf(lo) ? lo < 0 : (!std::isnan(lo) && MiniMPF(lo) <= v);
+    const bool hi_ok = std::isinf(hi) ? hi > 0 : (!std::isnan(hi) && MiniMPF(hi) >= v);
+    ++g_checks;
+    if (!lo_ok || !hi_ok) {
+        ++g_failures;
+        std::cout << "FAIL bounds of " << what << ": [" << std::hexfloat << lo << ", " << hi
+                  << "] do not enclose " << v.Visu() << " (Estimate " << v.Estimate() << ")"
+                  << std::defaultfloat << "\n";
+    }
+}
+
+void test_bounds_enclose_value() {
+    const MiniMPZ one(1L), two(2L), three(3L);
+    const MiniMPZ p128 = two.pow(128), p54 = two.pow(54);
+    const MiniMPZ just_above_p128 = p128 + two.pow(64) - two;  // truncates to 2^128
+    const MiniMPZ just_above_p54 = p54 + three;                // truncates to 2^54
+
+    const MiniMPF cases[] = {
+        MiniMPF(-just_above_p128, 0), MiniMPF(just_above_p128, 0),
+        MiniMPF(-just_above_p54, 0),  MiniMPF(just_above_p54, 0),
+        MiniMPF(-just_above_p54, -1100), MiniMPF(just_above_p54, -1100),  // subnormal
+        MiniMPF(-p128, 0), MiniMPF(p128, 0),
+        MiniMPF(-three, -1076), MiniMPF(three, -1076),  // rounds to +-2^-1074
+        MiniMPF(-one, -1080), MiniMPF(one, -1080),      // Estimate() underflows to 0
+        MiniMPF(-1.0), MiniMPF(0.1), MiniMPF(-0.1), MiniMPF(),
+        // Beyond the double range Estimate() is +-infinity; the bound on the
+        // side of zero must still be below (above) the value: +-DBL_MAX.
+        MiniMPF(one, 1100), MiniMPF(-one, 1100), MiniMPF(one, 1024), MiniMPF(-one, 1024),
+        MiniMPF(two.pow(53) - one, 971), MiniMPF(one - two.pow(53), 971),  // +-DBL_MAX itself
+    };
+    for (const MiniMPF& v : cases) {
+        check_encloses(v, v.Visu().c_str());
+    }
+    std::cout << "Bounds enclose the value: tests done\n";
+}
+
+// A value inside the double range whose mantissa is not: adding numbers
+// far apart, 2^1000 + 2^-100 is (2^1100 + 1) * 2^-100.  Estimate() used to
+// convert the whole mantissa first and returned infinity, and so did both
+// bounds and GetLog2() (found while fuzzing MiniMPF).
+void test_estimate_wide_mantissa() {
+    const MiniMPZ one(1L);
+    const MiniMPF big = MiniMPF(one, 1000) + MiniMPF(one, -100);
+    const MiniMPF tiny = MiniMPF(one, -1040) + MiniMPF(one, -2140);  // subnormal
+    const MiniMPF cases[] = {big, -big, tiny, -tiny};
+    const double want[] = {std::ldexp(1.0, 1000), -std::ldexp(1.0, 1000),
+                           std::ldexp(1.0, -1040), -std::ldexp(1.0, -1040)};
+    const double want_log2[] = {1000.0, 1000.0, -1040.0, -1040.0};
+    for (int i = 0; i < 4; ++i) {
+        ++g_checks;
+        if (cases[i].Estimate() != want[i] || !almost_equal(cases[i].GetLog2(), want_log2[i])) {
+            ++g_failures;
+            std::cout << "FAIL wide mantissa " << i << ": Estimate " << std::hexfloat
+                      << cases[i].Estimate() << " (want " << want[i] << ")" << std::defaultfloat
+                      << ", GetLog2 " << cases[i].GetLog2() << " (want " << want_log2[i] << ")\n";
+        }
+        check_encloses(cases[i], "wide mantissa");
+    }
+    std::cout << "Estimate of wide mantissas: tests done\n";
+}
+
 } // namespace
 
 int main() {
@@ -530,6 +600,8 @@ int main() {
     test_dot_product_simd4_zero_with_stale_limb();
     test_dot_products_random_different_exponents();
     test_dot_products_random_equal_exponents();
+    test_bounds_enclose_value();
+    test_estimate_wide_mantissa();
 
     if (g_failures != 0) {
         std::cout << "\nMiniMPF tests FAILED: " << g_failures << " of " << g_checks

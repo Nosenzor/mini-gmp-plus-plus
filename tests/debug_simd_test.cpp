@@ -4,11 +4,8 @@
 #include <iostream>
 #include <vector>
 #include <cstdlib>
-#include <ctime>
 
 int main() {
-    srand(time(0));
-    
     // Simple test case
     const int size = 3;
     mp_limb_t src[size] = {0x123456789ABCDEF0, 0xFEDCBA9876543210, 0x0123456789ABCDEF};

@@ -1,3 +1,117 @@
+2026-12-20: Romain Nosenzo <romain@h3d.ai> (with Claude)
+	* mini-gmp.h (mp_bits_per_limb): the declaration lacked
+	MINI_GMP_PLUS_API, so the Windows DLL did not export the variable
+	and a program that reads it failed to link.  t-gcd and t-limbs,
+	which use it since 2026-12-18, broke the Windows CI build.  A Linux
+	build with hidden symbol visibility, which exports only marked
+	declarations, failed the same way and now links.
+
+2026-12-18: Romain Nosenzo <romain@h3d.ai> (with Claude)
+	Differential fuzzing against GMP, run in CI, and the eleven bugs and
+	one deliberate upstream difference it found.  Results change only
+	where they were wrong or differed from GMP; no API or ABI change.
+	* fuzz/: four libFuzzer targets (CMake option
+	MINI_GMP_PLUS_BUILD_FUZZERS, presets fuzz and fuzz-nosimd: clang
+	with ASan and UBSan).  fuzz_mpz, fuzz_str and fuzz_mpq run random
+	programs of mpz, string and mpq operations on mini-gmp-plus-plus and
+	on GMP in lockstep, and stop at the first difference.  fuzz_minimpf
+	checks MiniMPF against exact rational arithmetic (GMP mpq_t).
+	fuzz/README.md explains how to run them, reproduce a failure and add
+	an operation.  ctest --preset fuzz runs a short smoke test of each.
+	Presets fuzz-nobuff and fuzz-buff1 build them with the other two mpz
+	storage layouts (MINI_GMP_PLUS_NO_BUFF, MINI_GMP_PLUS_BUFF_SIZE=1).
+	* .github/workflows/fuzz.yml: every pull request fuzzes each target
+	for 2 minutes.  A nightly run fuzzes each for 30 minutes with each
+	of the four fuzz presets, and keeps a minimized corpus per target and
+	preset in the Actions cache.  A
+	failing input is uploaded, and the job summary says how to
+	reproduce it.
+	* mini-gmp.c (mpz_divisible_p, mpz_divisible_ui_p): a zero divisor
+	aborted with "Divide by zero"; as in GMP, only 0 is divisible by 0.
+	* mini-gmp.c (mpz_import): count or size 0 formed out-of-range
+	pointers (undefined behaviour); the result is now 0.
+	* mini-gmp.c (mpz_realloc, stack buffer): mpz_realloc2 shrinking a
+	heap-allocated value to the buffer size leaked the heap block; the
+	value now moves back into the buffer.
+	* mini-gmp.c (mpz_invert): modulo +-1 returned 0; GMP returns 1 with
+	inverse 0.
+	* mini-gmp.c (mpz_gcd_ui): with v = 0 returned 0 instead of |u| when
+	it fits in an unsigned long.
+	* mini-gmp.c (mpz_gcdext): s was -sgn(u) when |v| = 2g (and t
+	symmetrically); GMP's manual specifies sgn(u).
+	* mini-gmp.c (mpz_set_str): white space between the sign and the
+	digits was accepted ("- 1"), and in base 0 "- 012" read as decimal;
+	GMP rejects it.  And in base 0 a "0x" or "0b" prefix with no digits
+	after it (alone, or followed only by white space) now reads as 0, as
+	in GMP; upstream mini-gmp rejected it on purpose, and tests/t-str.c
+	now expects GMP's result.  mpq_set_str follows.  MiniMPZ("- 5") now
+	throws std::invalid_argument, and MiniMPZ("0x", 0) is 0 instead of
+	throwing.
+	* mini-gmp.c (mpz_mul, mpz_mul_ui, stack buffer): the overlap test
+	sized operands by _mp_alloc, which is 0 for a read-only view, so
+	mpq_sub (r, a, r) (which passes a view of r) wrote over the limbs it
+	was reading: a wrong result, or a use-after-free.
+	* mini-mpq.c (mpq_get_d): subnormal results were rounded to nearest
+	instead of truncated (2^-1024 - 2^-1152 gave 2^-1024), and tiny
+	negative values gave -0.0 instead of +0.0.
+	* MiniMPF.hpp (LowerBound, UpperBound): a negative value whose
+	Estimate() was a power of two could lie below LowerBound(), and a
+	value of 2^1024 or more had LowerBound() +infinity.  The bounds are
+	now the doubles next to Estimate() (+-DBL_MAX next to an infinite
+	one).  (Estimate, GetLog2): a mantissa wider than the double range
+	gave infinity even for values inside it (2^1000 + 2^-100); the
+	mantissa is truncated to 64 bits first.
+	* tests/t-div.c, t-import.c, t-limbs.c, t-gcd.c, t-str.c,
+	t-mpq_str.c, t-mpq_addsub.c, t-mpq_double.c, test_MiniMPZ.cpp,
+	test_MiniMPF.cpp: a regression test for each fix, each seen failing
+	before it (t-import only with clang's UBSan, which reports the
+	out-of-range pointers; GCC's does not).  t-gcd now checks the
+	exact gcdext cofactors the GMP manual defines for every pair in
+	[-70, 70]^2, also scaled to several limbs.
+
+2026-12-18: Romain Nosenzo <romain@h3d.ai> (with Claude)
+	Test-suite gaps, plus one behaviour change in MiniMPZ: unsupported
+	bases now throw instead of being undefined.  No ABI change.
+	* MiniMPZ.hpp: the string constructor rejects a base other than 0 or
+	2..62 with std::invalid_argument.  mini-gmp only assert()s the base,
+	so Release builds parsed with a meaningless base.  to_string() throws
+	std::invalid_argument when mpz_get_str returns NULL (base outside
+	2..62 and -2..-36) instead of building a std::string from a null
+	pointer (std::logic_error with libstdc++, undefined elsewhere).
+	* tests/test_MiniMPZ.cpp: new tests for strings in other bases
+	(parsing, output in bases 2..62 and -2..-36, round trips, base-0
+	prefixes), invalid strings and bases throwing std::invalid_argument,
+	and operator<<.
+	* tests/t-div.c: tests mpz_divexact_ui, which no test and no library
+	code called, and mpz_divexact on random operands (it had one fixed
+	case in t-comb.c).  n = a - r from a truncating division is an exact
+	multiple of b, so both must return the reference quotient, also in
+	place.
+	* tests/t-comb.c: mfac_smallexaustive tests mpz_mfac_uiui for
+	m = 0..9 against the product n (n-m) (n-2m) ...; only m = 1 and 2
+	were reached before, through mpz_fac_ui and mpz_2fac_ui.  m = 0 and
+	m = ULONG_MAX give n (1 for n = 0), as in GMP: mini-gmp matches GMP
+	6.3 for all n < 120 and m < 12.
+	* tests/test_simd_compatibility.cpp: random inputs come from a
+	fixed-seed splitmix64 instead of rand() seeded from the clock, so a
+	failure can be reproduced; another seed can be passed as argv[1].
+	tests/debug_simd_test.cpp: dropped clock seeding it never used.
+	* tests/test_MiniMPF_stress.cpp: std::uniform_*_distribution replaced
+	by portable mappings of std::mt19937 output (libstdc++, libc++ and
+	the MSVC STL produce different values from the same engine), and
+	each mantissa/exponent pair drawn in two statements (the evaluation
+	order of function arguments is unspecified).  Every platform now
+	tests the same inputs.
+	* CMakePresets.json, .github/workflows/build.yml: new presets
+	asan-ubsan-nobuff (MINI_GMP_PLUS_NO_BUFF) and asan-ubsan-buff1
+	(MINI_GMP_PLUS_BUFF_SIZE=1), run by the CI sanitize job.  Only the
+	default 5-limb stack buffer was tested before; the dot_product_simd4
+	crash fixed on 2026-12-17 only showed up without the buffer, and the
+	no-buffer preset catches it.
+	* test_simd_compatibility/CMakeLists.txt: removed.  Nothing built it,
+	and it named sources that are not in that directory; the test is
+	built from tests/CMakeLists.txt.
+
 2026-12-18: Romain Nosenzo <romain@h3d.ai> (with Claude)
 	Single-limb fast path for mpz_dot_product, and the wrapper tests'
 	assert() checks kept active in Release builds.

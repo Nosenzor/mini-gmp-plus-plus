@@ -14,6 +14,10 @@
 #   cmake --preset ubsan               # UBSan
 #   cmake --preset asan-ubsan          # ASan + UBSan
 #   cmake --preset tsan                # TSan
+#   cmake --preset fuzz                # libFuzzer differential fuzzers (clang, needs gmp)
+#   cmake --preset fuzz-nosimd         # same, SIMD off (see fuzz/README.md)
+#   cmake --preset fuzz-nobuff         # same, no mpz stack buffer
+#   cmake --preset fuzz-buff1          # same, 1-limb mpz stack buffer
 #
 # Build:   cmake --build --preset <name>
 # Test:    ctest --preset <name>
@@ -45,6 +49,10 @@ include(CTest)
 
 # Build the C regression test suite (needs system gmp via pkg-config).
 option(MINI_GMP_PLUS_WITH_TESTS "Build the C regression tests (requires system gmp)" OFF)
+
+# Build the libFuzzer differential fuzz targets (clang only, needs system gmp
+# via pkg-config).  Use the `fuzz` / `fuzz-nosimd` presets; see fuzz/README.md.
+option(MINI_GMP_PLUS_BUILD_FUZZERS "Build the libFuzzer fuzz targets (clang only, requires system gmp)" OFF)
 
 # Optional SIMD acceleration via xsimd
 option(MINI_GMP_ENABLE_SIMD "Enable SIMD acceleration using xsimd" ON)
@@ -233,6 +241,10 @@ endif()
 
 if(MINI_GMP_PLUS_WITH_TESTS)
    add_subdirectory(tests)
+endif()
+
+if(MINI_GMP_PLUS_BUILD_FUZZERS)
+   add_subdirectory(fuzz)
 endif()
 
 # Installation
