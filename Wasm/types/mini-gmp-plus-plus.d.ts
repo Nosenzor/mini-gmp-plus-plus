@@ -13,6 +13,14 @@
  * Big values must be constructed from strings (base 10 or 16); JavaScript
  * numbers cannot represent them. toLong() truncates like a 32-bit long on
  * wasm32 and is only useful for values that fit in an int32.
+ *
+ * Every value lives on the WebAssembly heap, which JavaScript's garbage
+ * collector does not reclaim: call delete() once a value is no longer
+ * needed, including the results of arithmetic.
+ *
+ * Invalid input does not throw a catchable error: an invalid string, an
+ * unsupported base or a division by zero aborts the module (RuntimeError:
+ * Aborted()). Check inputs before passing them in.
  */
 
 export interface MiniMPZ {
@@ -48,6 +56,11 @@ export interface MiniMPZ {
   toDouble(): number;
   /** Truncates to a 32-bit long on wasm32; prefer toString for big values. */
   toLong(): number;
+
+  /** Frees the value on the WebAssembly heap. Call it exactly once. */
+  delete(): void;
+  /** True once delete() has been called. */
+  isDeleted(): boolean;
 }
 
 export interface MiniMPF {
@@ -74,6 +87,11 @@ export interface MiniMPF {
   visu(): string;
   /** Approximate value as a double (mantissa.toDouble() * 2^exponent). */
   estimate(): number;
+
+  /** Frees the value on the WebAssembly heap. Call it exactly once. */
+  delete(): void;
+  /** True once delete() has been called. */
+  isDeleted(): boolean;
 }
 
 export interface MiniGmpPlusPlusModule {

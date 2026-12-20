@@ -29,14 +29,43 @@ const ops = {
   pow: (a) => a.pow(64),
 };
 
+// The module cannot report bad input: an invalid string or a division by
+// zero aborts it (RuntimeError: Aborted()) instead of throwing a useful
+// error.  So the page checks the inputs before calling it.
+const DECIMAL_INTEGER = /^-?\d+$/;
+
 for (const button of app.querySelectorAll("button")) {
   button.addEventListener("click", () => {
-    const a = new MiniGmp.MiniMPZ(document.getElementById("a").value.trim(), 10);
-    const b = new MiniGmp.MiniMPZ(document.getElementById("b").value.trim(), 10);
+    const op = button.dataset.op;
+    const usesB = op !== "pow";
+    const aText = document.getElementById("a").value.trim();
+    const bText = document.getElementById("b").value.trim();
+    if (!DECIMAL_INTEGER.test(aText)) {
+      out.textContent = "a is not a decimal integer";
+      return;
+    }
+    if (usesB && !DECIMAL_INTEGER.test(bText)) {
+      out.textContent = "b is not a decimal integer";
+      return;
+    }
+    if (op === "div" && /^-?0+$/.test(bText)) {
+      out.textContent = "division by zero";
+      return;
+    }
+    // Values live on the WebAssembly heap until delete() is called.
+    const values = [];
+    const keep = (value) => {
+      values.push(value);
+      return value;
+    };
     try {
-      out.textContent = ops[button.dataset.op](a, b).toString(10);
+      const a = keep(new MiniGmp.MiniMPZ(aText, 10));
+      const b = usesB ? keep(new MiniGmp.MiniMPZ(bText, 10)) : null;
+      out.textContent = keep(ops[op](a, b)).toString(10);
     } catch (err) {
       out.textContent = String(err);
+    } finally {
+      for (const value of values) value.delete();
     }
   });
 }

@@ -64,13 +64,37 @@ full API. Notes:
 - on wasm32, `toLong()` truncates like a 32-bit `long` and `pow(exp)` takes a
   32-bit exponent; prefer `toString(base)` for big values
 
+### Memory and errors
+
+Every `MiniMPZ` and `MiniMPF` lives on the WebAssembly heap, which JavaScript's
+garbage collector does not reclaim. Call `delete()` on each value once it is no
+longer needed, results of arithmetic included (the examples above skip this
+for brevity):
+
+```js
+const a = new MiniGmp.MiniMPZ("123456789012345678901234567890", 10);
+const square = a.mul(a);
+try {
+  console.log(square.toString(10));
+} finally {
+  a.delete();
+  square.delete();
+}
+```
+
+Invalid input does not throw a catchable error. An invalid string, an
+unsupported base or a division by zero aborts the module with
+`RuntimeError: Aborted()`, and the C++ error message is lost. Check inputs
+before passing them in, as the [demo page](../web/app.js) does.
+
 ## Demo page (GitHub Pages)
 
 [`web/`](../web/) is a small big-integer calculator built on the module. The
 [`pages.yml`](../.github/workflows/pages.yml) workflow builds the module,
-copies the artifacts next to the page, and deploys it to GitHub Pages on
-changes to `web/`, `Wasm/` or the WASM build files (one-time setup: Settings ->
-Pages -> Source = "GitHub Actions").
+copies the artifacts next to the page, and deploys it to GitHub Pages when
+changes to `web/`, `Wasm/` or the WASM build files reach `main`. Pull requests
+that touch them only build and smoke-test the site. One-time setup: Settings ->
+Pages -> Source = "GitHub Actions"; until then the deploy job fails.
 
 ## npm package
 
