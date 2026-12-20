@@ -1,0 +1,110 @@
+name: Release
+
+# Tags and publishes a GitHub release for the version on main.
+#
+# To release: bump the version in CMakeLists.txt (PROJECT_VERSION),
+# packaging/vcpkg/mini-gmp-plus-plus/vcpkg.json and Wasm/package.json, which
+# must agree, add the notes as docs/release-notes/v<version>.md, and merge to
+# main.  Pushing the notes to main runs this workflow, which
+#   1. checks that the three versions agree and that the notes exist,
+#   2. creates the annotated tag v<version> on the pushed commit,
+#   3. publishes the GitHub release, with the notes as its description, and
+#   4. runs release-wasm.yml on the tag, which attaches the npm package.
+# If the tag already exists the run does nothing, so editing the notes of a
+# published release is harmless.  A manual run (workflow_dispatch) releases
+# the version of the branch it runs on.
+#
+# Step 4 starts release-wasm.yml explicitly: a tag pushed with GITHUB_TOKEN
+# triggers no other workflow, but a workflow_dispatch sent with it does, and
+# on a tag ref release-wasm.yml behaves as on a tag push.
+#
+# Afterwards, pin the SHA512 of the release tarball in
+# packaging/vcpkg/mini-gmp-plus-plus/portfile.cmake.
+
+on:
+  push:
+    branches: [main]
+    paths: ['docs/release-notes/v*.md']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Tag and publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # push the tag, create the release
+      actions: write  # start release-wasm.yml
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Read and check the version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake_version=$(sed -n 's/^project(mini-gmp-plus-plus VERSION \([0-9][0-9.]*\) .*/\1/p' CMakeLists.txt)
+          vcpkg_version=$(jq -r .version packaging/vcpkg/mini-gmp-plus-plus/vcpkg.json)
+          npm_version=$(jq -r .version Wasm/package.json)
+          echo "CMakeLists.txt: ${cmake_version:-<not found>}, vcpkg port: $vcpkg_version, Wasm/package.json: $npm_version"
+          if [[ -z "$cmake_version" || "$cmake_version" != "$vcpkg_version" || "$cmake_version" != "$npm_version" ]]; then
+            echo "::error::The version numbers in CMakeLists.txt, the vcpkg port and Wasm/package.json must agree."
+            exit 1
+          fi
+          tag="v$cmake_version"
+          notes="docs/release-notes/$tag.md"
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" > /dev/null; then
+            echo "::notice::$tag already exists: nothing to release."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ ! -s "$notes" ]]; then
+            echo "::error::$notes is missing or empty: add the release notes to release $tag."
+            exit 1
+          fi
+          {
+            echo "release=true"
+            echo "version=$cmake_version"
+            echo "tag=$tag"
+            echo "notes=$notes"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Create the tag
+        if: steps.version.outputs.release == 'true'
+        shell: bash
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.version.outputs.version }}
+          NOTES: ${{ steps.version.outputs.notes }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$TAG" "$GITHUB_SHA" -m "mini-gmp-plus-plus $VERSION" -m "Release notes: $NOTES"
+          git push origin "refs/tags/$TAG"
+
+      - name: Publish the release
+        if: steps.version.outputs.release == 'true'
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+          NOTES: ${{ steps.version.outputs.notes }}
+        run: gh release create "$TAG" --verify-tag --title "$TAG" --notes-file "$NOTES"
+
+      - name: Build and attach the npm package
+        if: steps.version.outputs.release == 'true'
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          gh workflow run release-wasm.yml --ref "$TAG"
+          echo "::notice::Started release-wasm.yml on $TAG: it attaches the npm package to the release."

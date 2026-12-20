@@ -4,10 +4,11 @@ name: Release WASM (npm package)
 # (mini-gmp-plus-plus-wasm-<version>.tgz) containing mini-gmp-plus-plus.js,
 # mini-gmp-plus-plus.wasm and the TypeScript declarations.
 #
-# - push of a v*.*.* tag: the package version is the tag (without the leading
-#   'v') and the tarball is attached to the GitHub release
-# - workflow_dispatch: version taken from Wasm/package.json, tarball uploaded
-#   as a workflow artifact only
+# - push of a v*.*.* tag, or a run on such a tag (release.yml starts one, as
+#   the tag it pushes triggers no workflow): the package version is the tag
+#   (without the leading 'v') and the tarball is attached to the GitHub release
+# - workflow_dispatch on a branch: version taken from Wasm/package.json,
+#   tarball uploaded as a workflow artifact only
 # - if the NPM_TOKEN repository secret is set, the package is also published
 #   to the npm registry
 

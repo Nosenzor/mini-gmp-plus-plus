@@ -13,6 +13,11 @@
 	* CMakeLists.txt: PROJECT_VERSION 1.2.0.
 	* packaging/vcpkg/mini-gmp-plus-plus/vcpkg.json, Wasm/package.json:
 	version 1.2.0.
+	* docs/release-notes/v1.2.0.md: the notes of the GitHub release.
+	* .github/workflows/release.yml: new.  When notes for the version in
+	CMakeLists.txt reach main, checks that the three version numbers
+	agree, tags the commit, publishes the GitHub release with the notes,
+	and runs release-wasm.yml on the tag to attach the npm package.
 
 2026-12-20: Romain Nosenzo <romain@h3d.ai> (with Claude)
 	The shared library now exports only declarations marked
