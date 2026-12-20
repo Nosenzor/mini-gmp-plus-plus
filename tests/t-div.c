@@ -32,12 +32,45 @@ typedef void div_func (mpz_t, const mpz_t, const mpz_t);
 typedef unsigned long div_x_ui_func (mpz_t, const mpz_t, unsigned long);
 typedef unsigned long div_ui_func (const mpz_t, unsigned long);
 
+/* GMP accepts d = 0 in mpz_divisible_p and mpz_divisible_ui_p: only 0 is
+   divisible by 0.  mini-gmp used to abort with "Divide by zero" (found by
+   fuzz/fuzz_mpz).  */
+static void
+test_divisible_by_zero (void)
+{
+  static const char *const values[] = {
+    "0", "1", "-1", "5", "-5", "123456789abcdef0123456789abcdef", "-10000000000000000"
+  };
+  unsigned i;
+  mpz_t n, zero;
+
+  mpz_init (n);
+  mpz_init (zero);
+  for (i = 0; i < sizeof values / sizeof values[0]; i++)
+    {
+      int want;
+      mpz_set_str (n, values[i], 16);
+      want = mpz_sgn (n) == 0;
+      if ((mpz_divisible_p (n, zero) != 0) != want
+	  || (mpz_divisible_ui_p (n, 0) != 0) != want)
+	{
+	  fprintf (stderr, "mpz_divisible_p / mpz_divisible_ui_p by 0 failed:\n");
+	  dump ("n", n);
+	  abort ();
+	}
+    }
+  mpz_clear (n);
+  mpz_clear (zero);
+}
+
 void
 testmain (int argc, char **argv)
 {
   unsigned i;
-  mpz_t a, b, q, r, rq, rr;
+  mpz_t a, b, q, r, rq, rr, n;
   int div_p;
+
+  test_divisible_by_zero ();
 
   mpz_init (a);
   mpz_init (b);
@@ -45,6 +78,7 @@ testmain (int argc, char **argv)
   mpz_init (q);
   mpz_init (rr);
   mpz_init (rq);
+  mpz_init (n);
 
   for (i = 0; i < COUNT; i++)
     {
@@ -116,6 +150,22 @@ testmain (int argc, char **argv)
 	      dump ("r   ", r);
 	      dump ("rref", rr);
 	      abort ();
+	    }
+
+	  if (j == 2)		/* truncation: n = a - r = q * b exactly */
+	    {
+	      mpz_sub (n, a, rr);
+	      mpz_set_si (q, 9);
+	      mpz_divexact (q, n, b);
+	      if (mpz_cmp (q, rq))
+		{
+		  fprintf (stderr, "mpz_divexact failed:\n");
+		  dump ("n", n);
+		  dump ("b", b);
+		  dump ("q   ", q);
+		  dump ("qref", rq);
+		  abort ();
+		}
 	    }
 
 	  if (j == 0)		/* do this once, not for all roundings */
@@ -246,6 +296,31 @@ testmain (int argc, char **argv)
 		      abort ();
 		    }
 		}
+
+	      if (j == 2)	/* truncation: n = a - r = q * b exactly */
+		{
+		  mpz_sub (n, a, rr);
+		  mpz_set_si (q, -4);
+		  mpz_divexact_ui (q, n, mpz_get_ui (b));
+		  if (mpz_cmp (q, rq))
+		    {
+		      fprintf (stderr, "mpz_divexact_ui failed:\n");
+		      dump ("n", n);
+		      dump ("b", b);
+		      dump ("q   ", q);
+		      dump ("qref", rq);
+		      abort ();
+		    }
+		  mpz_divexact_ui (n, n, mpz_get_ui (b));	/* in place */
+		  if (mpz_cmp (n, rq))
+		    {
+		      fprintf (stderr, "mpz_divexact_ui in place failed:\n");
+		      dump ("b", b);
+		      dump ("q   ", n);
+		      dump ("qref", rq);
+		      abort ();
+		    }
+		}
 	    }
 	}
     }
@@ -255,4 +330,5 @@ testmain (int argc, char **argv)
   mpz_clear (q);
   mpz_clear (rr);
   mpz_clear (rq);
+  mpz_clear (n);
 }

@@ -20,6 +20,7 @@ the GNU MP Library test suite.  If not, see https://www.gnu.org/licenses/.  */
 #include <math.h>
 #include <float.h>
 #include <limits.h>
+#include <string.h>
 
 #include "testutils.h"
 #include "../mini-mpq.h"
@@ -203,9 +204,73 @@ check_data (void)
   mpq_clear (r);
 }
 
+/* mpq_get_d truncates, as GMP does, also when the result is subnormal or
+   underflows (then +0.0, as GMP).  mini-mpq used to scale with repeated
+   multiplications, which round to nearest in the subnormal range, so
+   results could round up and negative ones became -0.0 (found by
+   fuzz/fuzz_mpq).  */
+static void
+check_subnormal (void)
+{
+  static const struct {
+    /* num = sign * (2^num_pow - num_sub), den = den_mul * 2^den_pow */
+    int sign; unsigned num_pow; unsigned long num_sub;
+    unsigned long den_mul; unsigned den_pow;
+    /* expected = sign * want_mant * 2^want_exp, or 0 if want_mant == 0 */
+    double want_mant; int want_exp;
+  } data[] = {
+    /* 2^-1024 - 2^-1152: just below a power of two, subnormal.  */
+    { 1, 128, 1, 1, 1152, 1125899906842623.0 /* 2^50 - 1 */, -1074 },
+    { -1, 128, 1, 1, 1152, 1125899906842623.0, -1074 },
+    /* 2^-1060 / 3: 5461.33... units of 2^-1074.  */
+    { 1, 0, 0, 3, 1060, 5461.0, -1074 },
+    /* Just below DBL_MIN: the largest subnormal.  */
+    { 1, 53, 1, 1, 1075, 4503599627370495.0 /* 2^52 - 1 */, -1074 },
+    /* Underflow: +0.0 for either sign.  */
+    { 1, 0, 0, 1, 1200, 0.0, 0 },
+    { -1, 0, 0, 1, 1200, 0.0, 0 },
+    { -1, 0, 0, 3, 1074, 0.0, 0 },
+    /* Small but normal: 2^-1000 / 3, truncated to 53 bits.  */
+    { 1, 0, 0, 3, 1000, 0.33333333333333331 /* 1/3 truncated */, -1000 },
+    { -1, 0, 0, 3, 1000, 0.33333333333333331, -1000 },
+  };
+  unsigned i;
+  mpq_t q;
+
+  mpq_init (q);
+  for (i = 0; i < sizeof data / sizeof data[0]; i++)
+    {
+      double got, want;
+      mpz_set_ui (mpq_numref (q), 0);
+      mpz_setbit (mpq_numref (q), data[i].num_pow);
+      mpz_sub_ui (mpq_numref (q), mpq_numref (q), data[i].num_sub);
+      if (data[i].sign < 0)
+	mpz_neg (mpq_numref (q), mpq_numref (q));
+      mpz_set_ui (mpq_denref (q), data[i].den_mul);
+      mpz_mul_2exp (mpq_denref (q), mpq_denref (q), data[i].den_pow);
+      mpq_canonicalize (q);
+
+      want = data[i].sign * ldexp (data[i].want_mant, data[i].want_exp);
+      if (data[i].want_mant == 0.0)
+	want = 0.0;
+      got = mpq_get_d (q);
+      /* Bit for bit: the value and the sign of a zero.  */
+      if (memcmp (&got, &want, sizeof got) != 0)
+	{
+	  fprintf (stderr, "mpq_get_d failed for a tiny value (case %u):\n"
+		   "  got %a, want %a\n", i, got, want);
+	  dump ("num", mpq_numref (q));
+	  dump ("den", mpq_denref (q));
+	  abort ();
+	}
+    }
+  mpq_clear (q);
+}
+
 void
 testmain (int argc, char *argv[])
 {
   check_data ();
   check_random ();
+  check_subnormal ();
 }

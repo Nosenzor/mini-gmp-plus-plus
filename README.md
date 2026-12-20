@@ -51,6 +51,11 @@ As compared to `mini-gmp`, `mini-gmp-plus-plus` has the following differences:
   and declares it (through `pkgconf`) so that
   [tests/CMakeLists.txt](tests/CMakeLists.txt) sees it. Note that `gmp`
   is only needed if you want to run the non-regression testsuite.
+- [fuzz/](fuzz/README.md) holds differential fuzz targets (libFuzzer, Linux and
+  clang) that run random programs on mini-gmp-plus-plus and on GMP and stop at
+  the first difference; `MiniMPF` is checked against exact rational
+  arithmetic. The [fuzz action](.github/workflows/fuzz.yml) runs them on every
+  pull request and, for longer, every night.
 
 Benchmarking geometry workloads
 -------------------------------
@@ -92,6 +97,10 @@ The workflow accepts two manual inputs:
 Those hosted-runner numbers are excellent for spotting large regressions and
 cross-platform trends, but they are still noisier than measurements collected
 on a dedicated local machine.
+
+[BOOST_INT128_STUDY.md](BOOST_INT128_STUDY.md) evaluates Boost.Int128 (Boost 1.93)
+against the library's native 128-bit arithmetic; its `benchmark_int128` target is
+defined when `MINI_GMP_PLUS_BOOST_INT128_INCLUDE_DIR` points at the Boost.Int128 headers.
 
 
 WebAssembly (browser / Node)

@@ -173,6 +173,26 @@
       }
     },
     {
+      "name": "asan-ubsan-nobuff",
+      "displayName": "ASan + UBSan (SIMD, no mpz stack buffer)",
+      "description": "ASan + UBSan (SIMD) with the mpz stack buffer disabled (MINI_GMP_PLUS_NO_BUFF): upstream mini-gmp storage",
+      "inherits": "asan-ubsan",
+      "cacheVariables": {
+        "CMAKE_CXX_FLAGS": "-DMINI_GMP_PLUS_NO_BUFF -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined -g",
+        "CMAKE_C_FLAGS": "-DMINI_GMP_PLUS_NO_BUFF -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined -g"
+      }
+    },
+    {
+      "name": "asan-ubsan-buff1",
+      "displayName": "ASan + UBSan (SIMD, 1-limb mpz stack buffer)",
+      "description": "ASan + UBSan (SIMD) with a one-limb mpz stack buffer (MINI_GMP_PLUS_BUFF_SIZE=1), so most values move between buffer and heap",
+      "inherits": "asan-ubsan",
+      "cacheVariables": {
+        "CMAKE_CXX_FLAGS": "-DMINI_GMP_PLUS_BUFF_SIZE=1 -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined -g",
+        "CMAKE_C_FLAGS": "-DMINI_GMP_PLUS_BUFF_SIZE=1 -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined -g"
+      }
+    },
+    {
       "name": "tsan-nosimd",
       "displayName": "TSan (no SIMD)",
       "description": "RelWithDebInfo build with ThreadSanitizer, no SIMD (mutually exclusive with ASan/LSan)",
@@ -184,6 +204,54 @@
         "CMAKE_C_FLAGS": "-fsanitize=thread -fno-omit-frame-pointer -g",
         "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=thread",
         "CMAKE_SHARED_LINKER_FLAGS": "-fsanitize=thread"
+      }
+    },
+    {
+      "name": "fuzz",
+      "displayName": "libFuzzer + ASan + UBSan (SIMD)",
+      "description": "Differential fuzz targets against system GMP (clang only, see fuzz/README.md); keeps mini-gmp's internal asserts on",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_C_FLAGS_RELWITHDEBINFO": "-O1 -g",
+        "CMAKE_CXX_FLAGS_RELWITHDEBINFO": "-O1 -g",
+        "CMAKE_C_FLAGS": "-fsanitize=fuzzer-no-link,address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer",
+        "CMAKE_CXX_FLAGS": "-fsanitize=fuzzer-no-link,address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer",
+        "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=address,undefined",
+        "BUILD_SHARED_LIBS": "OFF",
+        "MINI_GMP_ENABLE_SIMD": "ON",
+        "MINI_GMP_PLUS_BUILD_FUZZERS": "ON"
+      }
+    },
+    {
+      "name": "fuzz-nosimd",
+      "displayName": "libFuzzer + ASan + UBSan (no SIMD)",
+      "description": "Same as fuzz, SIMD off",
+      "inherits": "fuzz",
+      "cacheVariables": {
+        "MINI_GMP_ENABLE_SIMD": "OFF"
+      }
+    },
+    {
+      "name": "fuzz-nobuff",
+      "displayName": "libFuzzer + ASan + UBSan (SIMD, no mpz stack buffer)",
+      "description": "Same as fuzz, with the mpz stack buffer disabled (MINI_GMP_PLUS_NO_BUFF): upstream mini-gmp storage",
+      "inherits": "fuzz",
+      "cacheVariables": {
+        "CMAKE_C_FLAGS": "-DMINI_GMP_PLUS_NO_BUFF -fsanitize=fuzzer-no-link,address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer",
+        "CMAKE_CXX_FLAGS": "-DMINI_GMP_PLUS_NO_BUFF -fsanitize=fuzzer-no-link,address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer"
+      }
+    },
+    {
+      "name": "fuzz-buff1",
+      "displayName": "libFuzzer + ASan + UBSan (SIMD, 1-limb mpz stack buffer)",
+      "description": "Same as fuzz, with a one-limb mpz stack buffer (MINI_GMP_PLUS_BUFF_SIZE=1), so most values move between buffer and heap",
+      "inherits": "fuzz",
+      "cacheVariables": {
+        "CMAKE_C_FLAGS": "-DMINI_GMP_PLUS_BUFF_SIZE=1 -fsanitize=fuzzer-no-link,address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer",
+        "CMAKE_CXX_FLAGS": "-DMINI_GMP_PLUS_BUFF_SIZE=1 -fsanitize=fuzzer-no-link,address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer"
       }
     },
     {
@@ -284,9 +352,39 @@
       "displayName": "Build ASan + UBSan (no SIMD)"
     },
     {
+      "name": "asan-ubsan-nobuff",
+      "configurePreset": "asan-ubsan-nobuff",
+      "displayName": "Build ASan + UBSan (SIMD, no mpz stack buffer)"
+    },
+    {
+      "name": "asan-ubsan-buff1",
+      "configurePreset": "asan-ubsan-buff1",
+      "displayName": "Build ASan + UBSan (SIMD, 1-limb mpz stack buffer)"
+    },
+    {
       "name": "tsan-nosimd",
       "configurePreset": "tsan-nosimd",
       "displayName": "Build TSan (no SIMD)"
+    },
+    {
+      "name": "fuzz",
+      "configurePreset": "fuzz",
+      "displayName": "Build fuzz targets (SIMD)"
+    },
+    {
+      "name": "fuzz-nosimd",
+      "configurePreset": "fuzz-nosimd",
+      "displayName": "Build fuzz targets (no SIMD)"
+    },
+    {
+      "name": "fuzz-nobuff",
+      "configurePreset": "fuzz-nobuff",
+      "displayName": "Build fuzz targets (SIMD, no mpz stack buffer)"
+    },
+    {
+      "name": "fuzz-buff1",
+      "configurePreset": "fuzz-buff1",
+      "displayName": "Build fuzz targets (SIMD, 1-limb mpz stack buffer)"
     },
     {
       "name": "wasm-release",
@@ -345,8 +443,32 @@
       "configurePreset": "asan-ubsan-nosimd"
     },
     {
+      "name": "asan-ubsan-nobuff",
+      "configurePreset": "asan-ubsan-nobuff"
+    },
+    {
+      "name": "asan-ubsan-buff1",
+      "configurePreset": "asan-ubsan-buff1"
+    },
+    {
       "name": "tsan-nosimd",
       "configurePreset": "tsan-nosimd"
+    },
+    {
+      "name": "fuzz",
+      "configurePreset": "fuzz"
+    },
+    {
+      "name": "fuzz-nosimd",
+      "configurePreset": "fuzz-nosimd"
+    },
+    {
+      "name": "fuzz-nobuff",
+      "configurePreset": "fuzz-nobuff"
+    },
+    {
+      "name": "fuzz-buff1",
+      "configurePreset": "fuzz-buff1"
     }
   ]
 }

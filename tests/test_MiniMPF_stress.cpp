@@ -1,3 +1,7 @@
+// This test checks everything with assert(); keep it active in Release and
+// RelWithDebInfo builds (which define NDEBUG), or the test checks nothing.
+#undef NDEBUG
+
 #include "../MiniMPF.hpp"
 
 #include <cassert>
@@ -12,6 +16,36 @@ constexpr std::uint32_t kSeed = 0x5A17C3D1u;
 constexpr int kIterations = 10000;
 constexpr double kEps = 1e-9;
 
+// std::mt19937's output is fixed by the C++ standard, but the
+// std::uniform_*_distribution adaptors are not: libstdc++, libc++ and the
+// MSVC STL turn the same engine output into different values.  These
+// replacements map it the same way everywhere, so every platform tests the
+// same inputs (modulo bias is negligible for these small ranges).
+struct UniformLong {
+    long lo;
+    long hi;
+    long operator()(std::mt19937& rng) const {
+        const std::uint32_t span = static_cast<std::uint32_t>(hi - lo) + 1u;
+        return lo + static_cast<long>(static_cast<std::uint32_t>(rng()) % span);
+    }
+};
+
+struct UniformInt {
+    int lo;
+    int hi;
+    int operator()(std::mt19937& rng) const {
+        return static_cast<int>(UniformLong{lo, hi}(rng));
+    }
+};
+
+struct UniformReal {
+    double lo;
+    double hi;
+    double operator()(std::mt19937& rng) const {
+        return lo + (hi - lo) * (static_cast<double>(static_cast<std::uint32_t>(rng())) / 4294967296.0);
+    }
+};
+
 bool approx_equal(double a, double b, double eps = kEps) {
     return std::fabs(a - b) <= eps;
 }
@@ -20,10 +54,20 @@ MiniMPF make_value(long mantissa, int exponent) {
     return MiniMPF(MiniMPZ(mantissa), exponent);
 }
 
+// Draws the mantissa, then the exponent.  Separate statements on purpose: the
+// evaluation order of function arguments is unspecified (GCC and MSVC
+// differ), so make_value(mant_dist(rng), exp_dist(rng)) would draw them in a
+// compiler-dependent order.
+MiniMPF random_value(std::mt19937& rng, const UniformLong& mant_dist, const UniformInt& exp_dist) {
+    const long mantissa = mant_dist(rng);
+    const int exponent = exp_dist(rng);
+    return make_value(mantissa, exponent);
+}
+
 void stress_arithmetic_against_double() {
     std::mt19937 rng(kSeed);
-    std::uniform_int_distribution<long> mant_dist(-100000L, 100000L);
-    std::uniform_int_distribution<int> exp_dist(-16, 16);
+    const UniformLong mant_dist{-100000L, 100000L};
+    const UniformInt exp_dist{-16, 16};
 
     for (int i = 0; i < kIterations; ++i) {
         const long m1 = mant_dist(rng);
@@ -55,12 +99,12 @@ void stress_arithmetic_against_double() {
 
 void stress_compound_ops_against_double() {
     std::mt19937 rng(kSeed ^ 0xA5A5A5A5u);
-    std::uniform_int_distribution<long> mant_dist(-50000L, 50000L);
-    std::uniform_int_distribution<int> exp_dist(-12, 12);
+    const UniformLong mant_dist{-50000L, 50000L};
+    const UniformInt exp_dist{-12, 12};
 
     for (int i = 0; i < kIterations; ++i) {
-        const MiniMPF x = make_value(mant_dist(rng), exp_dist(rng));
-        const MiniMPF y = make_value(mant_dist(rng), exp_dist(rng));
+        const MiniMPF x = random_value(rng, mant_dist, exp_dist);
+        const MiniMPF y = random_value(rng, mant_dist, exp_dist);
 
         MiniMPF t_add = x;
         MiniMPF t_sub = x;
@@ -83,12 +127,12 @@ void stress_compound_ops_against_double() {
 
 void stress_ordering_consistency() {
     std::mt19937 rng(kSeed ^ 0x13579BDFu);
-    std::uniform_int_distribution<long> mant_dist(-200000L, 200000L);
-    std::uniform_int_distribution<int> exp_dist(-200, 200);
+    const UniformLong mant_dist{-200000L, 200000L};
+    const UniformInt exp_dist{-200, 200};
 
     for (int i = 0; i < kIterations; ++i) {
-        const MiniMPF a = make_value(mant_dist(rng), exp_dist(rng));
-        const MiniMPF b = make_value(mant_dist(rng), exp_dist(rng));
+        const MiniMPF a = random_value(rng, mant_dist, exp_dist);
+        const MiniMPF b = random_value(rng, mant_dist, exp_dist);
 
         assert((a == b) == (a.compare(b) == 0));
         assert((a < b) == (a.compare(b) < 0));
@@ -111,13 +155,13 @@ void stress_ordering_consistency() {
 
 void stress_fma_and_bounds() {
     std::mt19937 rng(kSeed ^ 0x2468ACE0u);
-    std::uniform_int_distribution<long> mant_dist(-30000L, 30000L);
-    std::uniform_int_distribution<int> exp_dist(-8, 8);
+    const UniformLong mant_dist{-30000L, 30000L};
+    const UniformInt exp_dist{-8, 8};
 
     for (int i = 0; i < kIterations; ++i) {
-        const MiniMPF a = make_value(mant_dist(rng), exp_dist(rng));
-        const MiniMPF b = make_value(mant_dist(rng), exp_dist(rng));
-        const MiniMPF c = make_value(mant_dist(rng), exp_dist(rng));
+        const MiniMPF a = random_value(rng, mant_dist, exp_dist);
+        const MiniMPF b = random_value(rng, mant_dist, exp_dist);
+        const MiniMPF c = random_value(rng, mant_dist, exp_dist);
 
         const MiniMPF r = fma(a, b, c);
         const double dr = a.Estimate() * b.Estimate() + c.Estimate();
@@ -135,7 +179,7 @@ void stress_fma_and_bounds() {
 
 void stress_negative_double_constructor() {
     std::mt19937 rng(kSeed ^ 0xC0FFEEu);
-    std::uniform_real_distribution<double> mag_dist(1e-12, 1e6);
+    const UniformReal mag_dist{1e-12, 1e6};
 
     for (int i = 0; i < 2000; ++i) {
         const double magnitude = mag_dist(rng);
@@ -150,9 +194,9 @@ void stress_negative_double_constructor() {
 
 void stress_large_exponent_gap_addition() {
     std::mt19937 rng(kSeed ^ 0xFACEB00Cu);
-    std::uniform_int_distribution<long> mant_dist(-1000L, 1000L);
-    std::uniform_int_distribution<int> exp_lo(-50, 50);
-    std::uniform_int_distribution<int> gap_dist(150, 300);
+    const UniformLong mant_dist{-1000L, 1000L};
+    const UniformInt exp_lo{-50, 50};
+    const UniformInt gap_dist{150, 300};
 
     for (int i = 0; i < 3000; ++i) {
         const long m1 = mant_dist(rng);
@@ -182,8 +226,8 @@ void stress_large_exponent_gap_addition() {
 
 void stress_hash_consistency() {
     std::mt19937 rng(kSeed ^ 0xDEADBEEFu);
-    std::uniform_int_distribution<long> mant_dist(-10000L, 10000L);
-    std::uniform_int_distribution<int> exp_dist(-20, 20);
+    const UniformLong mant_dist{-10000L, 10000L};
+    const UniformInt exp_dist{-20, 20};
 
     std::hash<MiniMPF> hasher;
     for (int i = 0; i < kIterations; ++i) {

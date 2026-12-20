@@ -117,6 +117,10 @@ jobs:
           - { preset: ubsan-nosimd,      simd: OFF }
           - { preset: asan-ubsan-nosimd, simd: OFF }
           - { preset: tsan-nosimd,       simd: OFF }
+          # Other mpz storage layouts than the default 5-limb stack buffer
+          # (MINI_GMP_PLUS_NO_BUFF, MINI_GMP_PLUS_BUFF_SIZE=1).
+          - { preset: asan-ubsan-nobuff, simd: ON  }
+          - { preset: asan-ubsan-buff1,  simd: ON  }
 
     steps:
       - name: Checkout repository

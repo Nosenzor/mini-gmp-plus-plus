@@ -53,6 +53,60 @@ my_mpz_mul (mpz_t r, mpz_srcptr a,  mpz_srcptr b)
   mpz_limbs_finish (r, tn);
 }
 
+/* mpz_realloc2 shrinking a heap-allocated value to the size of the mpz stack
+   buffer used to keep the heap block while recording the buffer's size, so
+   mpz_clear never freed it (testutils' leak check catches it; found by
+   fuzz/fuzz_mpz).  */
+static void
+test_realloc2_shrink (void)
+{
+  mpz_t x, ref;
+
+  mpz_init (x);
+  mpz_init (ref);
+
+  /* Too small for the value: it becomes 0.  */
+  mpz_setbit (x, 20 * mp_bits_per_limb);
+  mpz_realloc2 (x, mp_bits_per_limb);
+  if (mpz_sgn (x) != 0)
+    {
+      fprintf (stderr, "mpz_realloc2 did not clear x.\n");
+      abort ();
+    }
+  mpz_set_ui (x, 5);
+  if (mpz_cmp_ui (x, 5))
+    {
+      fprintf (stderr, "mpz_set_ui after mpz_realloc2 failed.\n");
+      abort ();
+    }
+  mpz_clear (x);
+
+  /* Large enough for the value: it is kept.  */
+  mpz_init (x);
+  mpz_setbit (x, 20 * mp_bits_per_limb);
+  mpz_set_str (ref, "123456789abcdef0123456789abcdef0123456789abcdef", 16);
+  mpz_set (x, ref);
+  mpz_realloc2 (x, 4 * mp_bits_per_limb);
+  if (mpz_cmp (x, ref))
+    {
+      fprintf (stderr, "mpz_realloc2 lost the value.\n");
+      dump ("x", x);
+      dump ("ref", ref);
+      abort ();
+    }
+  /* Growing again afterwards works.  */
+  mpz_mul_2exp (x, x, 12 * mp_bits_per_limb);
+  mpz_mul_2exp (ref, ref, 12 * mp_bits_per_limb);
+  if (mpz_cmp (x, ref))
+    {
+      fprintf (stderr, "growing after mpz_realloc2 failed.\n");
+      abort ();
+    }
+  mpz_realloc2 (x, 1);
+  mpz_clear (x);
+  mpz_clear (ref);
+}
+
 void
 testmain (int argc, char **argv)
 {
@@ -63,6 +117,8 @@ testmain (int argc, char **argv)
   mpz_init (b);
   mpz_init (res);
   mpz_init (ref);
+
+  test_realloc2_shrink ();
 
   for (i = 0; i < COUNT; i++)
     {

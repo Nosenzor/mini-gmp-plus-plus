@@ -28,6 +28,11 @@ public:
     MiniMPZ(float val) : MiniMPZ(static_cast<double>(val)) {}
 
     MiniMPZ(const char* str, int base = 10) {
+        // mpz_set_str supports base 0 (prefix detection) and 2..62; any other
+        // base is only assert()-checked inside mini-gmp, i.e. undefined in Release.
+        if (base != 0 && (base < 2 || base > 62)) {
+            throw std::invalid_argument("MiniMPZ: base must be 0 or 2..62");
+        }
         if (mpz_init_set_str(value_, str, base) != 0) {
             mpz_clear(value_);
             throw std::invalid_argument("Invalid string for MiniMPZ");
@@ -173,6 +178,11 @@ public:
 
     std::string to_string(int base = 10) const {
         char* str = mpz_get_str(nullptr, base, value_);
+        if (str == nullptr) {
+            // mpz_get_str returns NULL for a base outside 2..62 and -2..-36
+            // (0, 1 and -1 mean base 10).
+            throw std::invalid_argument("MiniMPZ::to_string: base must be 2..62 or -2..-36");
+        }
         std::string result(str);
         free(str);
         return result;

@@ -73,13 +73,33 @@ test_small (void)
     { "-0Xfdb90", "-1039248" },
     { "0X7fc47", "523335" },
     { "0X8167c", "530044" },
+    /* As in GMP, a base prefix needs no digits after it: "0x" or "0b"
+       alone, or followed only by white space, reads as 0.  Upstream
+       mini-gmp rejected these (found by fuzz/fuzz_str).  */
+    { "0x", "0" },
+    { "0b", "0" },
+    { "0X", "0" },
+    { "-0B", "0" },
+    { "-0x ", "0" },
+    { " 0b\t ", "0" },
+    { "0x00", "0" },
     /* Some invalid inputs */
     { "", NULL },
-    { "0x", NULL },
-    { "0b", NULL },
     { "0z", NULL },
+    /* After a prefix, everything left must still be digits of its base.  */
+    { "0xg", NULL },
+    { "0x g", NULL },
+    { "0x-1", NULL },
+    { "0b2", NULL },
+    { "0b 12", NULL },
     { "-", NULL },
-    { "-0x ", NULL },
+    /* As in GMP, a digit must follow the sign: mini-gmp used to skip white
+       space there, and with base 0 then read "- 012" as decimal (found by
+       fuzz/fuzz_str).  */
+    { "- 1", NULL },
+    { " -\t7", NULL },
+    { "- 012", NULL },
+    { "- 0x1f", NULL },
     { "0|1", NULL },
     { "4+4", NULL },
     { "0ab", NULL },

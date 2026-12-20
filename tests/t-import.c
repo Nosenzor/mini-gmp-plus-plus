@@ -54,6 +54,24 @@ testmain (int argc, char **argv)
   mpz_init (a);
   mpz_init (res);
 
+  /* Nothing to read (count == 0 or size == 0): the result is 0.  With
+     order == 1 or endian == 1 this used to form an out-of-range pointer,
+     undefined behaviour reported by clang's UBSan (found by fuzz/fuzz_mpz). */
+  for (size = 0; size <= MAX_WORD_SIZE; size++)
+    for (endian = -1; endian <= 1; endian++)
+      for (order = -1; order <= 1; order += 2)
+	{
+	  mpz_set_si (res, -17);
+	  mpz_import (res, size == 0 ? 3 : 0, order, size, endian, 0, input);
+	  if (mpz_sgn (res) != 0)
+	    {
+	      fprintf (stderr, "mpz_import of nothing failed: size %lu, "
+		       "endian %d, order %d\n", (unsigned long) size, endian, order);
+	      dump ("res", res);
+	      abort ();
+	    }
+	}
+
   for (size = 0; size <= MAX_WORD_SIZE; size++)
     for (count = 0; count <= MAX_WORDS; count++)
       for (endian = -1; endian <= 1; endian++)

@@ -1745,8 +1745,18 @@ mpz_realloc (mpz_t r, mp_size_t size_in)
 	      memcpy(r->_mp_d, r->_mp_buff, sizeof(mp_limb_t)*(size_t)rn);
 	  }
       }
-  } else {
+  } else if (size > MINI_GMP_PLUS_BUFF_SIZE) {
       r->_mp_d = gmp_realloc_limbs (r->_mp_d, r->_mp_alloc, size);
+  } else {
+      /* Shrinking a heap block to the buffer size (mpz_realloc2 does):
+	 move the value back into the buffer and free the block.  Keeping
+	 the block with _mp_alloc = MINI_GMP_PLUS_BUFF_SIZE leaked it, as
+	 mpz_clear frees only allocations larger than the buffer. */
+      if (rn <= size_in) {
+	  memcpy(r->_mp_buff, r->_mp_d, sizeof(mp_limb_t)*(size_t)rn);
+      }
+      gmp_free_limbs (r->_mp_d, r->_mp_alloc);
+      r->_mp_d = r->_mp_buff;
   }
 
   r->_mp_alloc = size;
@@ -2440,8 +2450,11 @@ mpz_mul_ui (mpz_t r, const mpz_t u, unsigned long int v)
   un = GMP_ABS (un);
 
 #ifdef MINI_GMP_PLUS_BUFF_SIZE
+  /* The operand's extent is its size, not _mp_alloc: a read-only view
+     (mpz_roinit_n, used internally by mini-mpq) has _mp_alloc == 0 even
+     when it points into r's limbs. */
   int needs_temp =
-    GMP_MPN_OVERLAP_P (r->_mp_d, r->_mp_alloc, u->_mp_d, u->_mp_alloc);
+    GMP_MPN_OVERLAP_P (r->_mp_d, r->_mp_alloc, u->_mp_d, un);
 #else
   int needs_temp = 1;
 #endif
@@ -2512,11 +2525,14 @@ mpz_mul (mpz_t r, const mpz_t u, const mpz_t v)
    * with local buff, mpz_swap costs a bit, so only use a temporary when
    * needed (that is when target is one of the operands).
    * A temporary is needed whenever operands and result overlap.
+   * An operand's extent is its size, not _mp_alloc: a read-only view
+   * (mpz_roinit_n, used internally by mini-mpq, e.g. for mpq_sub (r, a, r))
+   * has _mp_alloc == 0 even when it points into r's limbs.
    */
 #ifdef MINI_GMP_PLUS_BUFF_SIZE
   int needs_temp = (
-      GMP_MPN_OVERLAP_P(r->_mp_d, r->_mp_alloc, u->_mp_d, u->_mp_alloc) ||
-      GMP_MPN_OVERLAP_P(r->_mp_d, r->_mp_alloc, v->_mp_d, v->_mp_alloc)
+      GMP_MPN_OVERLAP_P(r->_mp_d, r->_mp_alloc, u->_mp_d, un) ||
+      GMP_MPN_OVERLAP_P(r->_mp_d, r->_mp_alloc, v->_mp_d, vn)
   );
 #else
   int needs_temp = 1; /* No buff: always use temp (as in original mini-gmp) */
@@ -2770,6 +2786,51 @@ mpz_mul_aors_mul (mpz_t r,
       return;
     }
 
+  /* Single-limb operands, the shape of every 2x2 minor of a matrix with
+     word-sized entries: form both products as two-limb values in registers
+     and combine them there, skipping mpn_mul, the scratch buffers and the
+     generic normalization.  |r| < 2^129, so it needs at most three limbs.
+     Every operand is read before r is written, preserving aliasing. */
+  if ((an | bn | cn | dn) == 1)
+    {
+      mp_limb_t p1, p0, q1, q0, r2, r1, r0;
+
+      gmp_umul_ppmm (p1, p0, a->_mp_d[0], b->_mp_d[0]);
+      gmp_umul_ppmm (q1, q0, c->_mp_d[0], d->_mp_d[0]);
+      psign = (a->_mp_size ^ b->_mp_size) < 0;
+      qsign = ((c->_mp_size ^ d->_mp_size) < 0) ^ (add == 0);
+
+      if (psign == qsign)
+	{
+	  /* |r| = p + q.  p1 <= B - 2, so p1 plus the low carry cannot
+	     wrap; only adding q1 can carry into a third limb. */
+	  r0 = p0 + q0;
+	  r1 = p1 + (r0 < p0);
+	  r1 += q1;
+	  r2 = r1 < q1;
+	}
+      else
+	{
+	  /* |r| = |p - q|, with the sign of the larger product. */
+	  if (p1 > q1 || (p1 == q1 && p0 >= q0))
+	    gmp_sub_ddmmss (r1, r0, p1, p0, q1, q0);
+	  else
+	    {
+	      gmp_sub_ddmmss (r1, r0, q1, q0, p1, p0);
+	      psign = qsign;
+	    }
+	  r2 = 0;
+	}
+
+      rn = r2 ? 3 : r1 ? 2 : r0 != 0;
+      rp = MPZ_REALLOC (r, 3);
+      rp[0] = r0;
+      rp[1] = r1;
+      rp[2] = r2;
+      r->_mp_size = psign ? -rn : rn;
+      return;
+    }
+
   if (an + bn > MINI_GMP_FUSED_LIMBS || cn + dn > MINI_GMP_FUSED_LIMBS)
     {
       /* Products exceed the stack scratch: generic path. */
@@ -2896,7 +2957,9 @@ mini_gmp_acc_add (mp_ptr acc, mp_size_t accn, mp_srcptr tp, mp_size_t tn)
    each term costing just one mpn_mul and one mpn_add, with no sign
    comparison — and reconciled by a single subtraction at the end.  That
    replaces the per-term sign dispatch, magnitude comparison, normalization
-   and reallocation of an mpz_addmul chain.  r may alias any input.  */
+   and reallocation of an mpz_addmul chain.  When every operand is a single
+   limb, the terms are instead summed in a three-limb register accumulator.
+   r may alias any input.  */
 MINI_GMP_NO_STACK_PROTECTOR
 void
 mpz_dot_product (mpz_t r, size_t n, const mpz_srcptr *u, const mpz_srcptr *v)
@@ -2907,16 +2970,78 @@ mpz_dot_product (mpz_t r, size_t n, const mpz_srcptr *u, const mpz_srcptr *v)
   mp_size_t pn = 0, nn = 0;
   size_t i;
   int cmp;
-  mp_size_t rn;
+  mp_size_t rn, smax;
   mp_ptr rp;
 
-  /* Validate up front so the accumulation loop needs no size checks. */
+  /* Validate up front so the accumulation loop needs no size checks.  The
+     largest product size bounds every term; keeping it with a branch-free
+     max adds no per-term branch to the multi-limb path. */
   if (n > MINI_GMP_DOT_TERMS)
     goto generic;
+  smax = 0;
   for (i = 0; i < n; i++)
-    if (GMP_ABS (u[i]->_mp_size) + GMP_ABS (v[i]->_mp_size)
-	> MINI_GMP_FUSED_LIMBS)
-      goto generic;
+    {
+      mp_size_t s = GMP_ABS (u[i]->_mp_size) + GMP_ABS (v[i]->_mp_size);
+      smax = s > smax ? s : smax;
+    }
+  if (smax > MINI_GMP_FUSED_LIMBS)
+    goto generic;
+
+  /* smax <= 2: every term has a zero operand (skipped below) or two
+     single-limb operands. */
+  if (smax <= 2)
+    {
+      /* Sum the two-limb products in a three-limb two's complement
+	 accumulator (a2:a1:a0), a negative term being added as its
+	 complement plus one.  |sum| < MINI_GMP_DOT_TERMS * B^2 < B^3 / 2,
+	 so it cannot overflow.  Every operand is read before r is written,
+	 preserving aliasing. */
+      mp_limb_t a0 = 0, a1 = 0, a2 = 0, z0, z1;
+      int negative;
+
+      for (i = 0; i < n; i++)
+	{
+	  mp_limb_t t1, t0, m, c;
+
+	  if (u[i]->_mp_size == 0 || v[i]->_mp_size == 0)
+	    continue;
+	  gmp_umul_ppmm (t1, t0, u[i]->_mp_d[0], v[i]->_mp_d[0]);
+	  /* m is all ones for a negative term, zero otherwise. */
+	  m = -(mp_limb_t) ((u[i]->_mp_size ^ v[i]->_mp_size) < 0);
+	  t0 ^= m;
+	  t1 ^= m;
+	  /* (a2:a1:a0) += (m:t1:t0) + (m & 1); each carry is 0 or 1. */
+	  a0 += t0;
+	  c = a0 < t0;
+	  a0 += m & 1;
+	  c += a0 < (m & 1);
+	  a1 += c;
+	  c = a1 < c;
+	  a1 += t1;
+	  c += a1 < t1;
+	  a2 += m + c;
+	}
+
+      negative = (a2 >> (GMP_LIMB_BITS - 1)) != 0;
+      if (negative)
+	{
+	  /* Magnitude = ~acc + 1; the increment carries past a limb only
+	     while the limbs below it are zero. */
+	  z0 = a0 == 0;
+	  z1 = z0 & (a1 == 0);
+	  a0 = ~a0 + 1;
+	  a1 = ~a1 + z0;
+	  a2 = ~a2 + z1;
+	}
+
+      rn = a2 ? 3 : a1 ? 2 : a0 != 0;
+      rp = MPZ_REALLOC (r, 3);
+      rp[0] = a0;
+      rp[1] = a1;
+      rp[2] = a2;
+      r->_mp_size = negative ? -rn : rn;
+      return;
+    }
 
   for (i = 0; i < n; i++)
     {
@@ -3357,6 +3482,9 @@ mpz_divexact (mpz_t q, const mpz_t n, const mpz_t d)
 int
 mpz_divisible_p (const mpz_t n, const mpz_t d)
 {
+  /* As in GMP, d = 0 is accepted: only 0 is divisible by 0. */
+  if (d->_mp_size == 0)
+    return n->_mp_size == 0;
   return mpz_div_qr (NULL, NULL, n, d, GMP_DIV_TRUNC) == 0;
 }
 
@@ -3483,6 +3611,9 @@ mpz_divexact_ui (mpz_t q, const mpz_t n, unsigned long d)
 int
 mpz_divisible_ui_p (const mpz_t n, unsigned long d)
 {
+  /* As in GMP, d = 0 is accepted: only 0 is divisible by 0. */
+  if (d == 0)
+    return n->_mp_size == 0;
   return mpz_div_qr_ui (NULL, NULL, n, d, GMP_DIV_TRUNC) == 0;
 }
 
@@ -3692,7 +3823,9 @@ mpz_gcd_ui (mpz_t g, const mpz_t u, unsigned long v)
   mpz_t t;
   mpz_init_set_ui(t, v);
   mpz_gcd (t, u, t);
-  if (v > 0)
+  /* As in GMP, return the gcd whenever it fits in an unsigned long; for
+     v = 0 it is |u|, which may not fit (then return 0). */
+  if (v > 0 || mpz_fits_ulong_p (t))
     v = mpz_get_ui (t);
 
   if (g)
@@ -3931,13 +4064,18 @@ mpz_gcdext (mpz_t g, mpz_t s, mpz_t t, const mpz_t u, const mpz_t v)
       mpz_tdiv_q_2exp (t0, t0, 1);
     }
 
-  /* Arrange so that |s| < |u| / 2g */
+  /* Arrange so that |s| < |v| / 2g.  In the tie |s0| = |s0 + v/g|, which
+     happens exactly when |v| = 2g, GMP's manual specifies s = sgn(u), i.e.
+     s0 = 1 before the sign adjustment below. */
   mpz_add (s1, s0, s1);
-  if (mpz_cmpabs (s0, s1) > 0)
-    {
-      mpz_swap (s0, s1);
-      mpz_sub (t0, t0, t1);
-    }
+  {
+    int c = mpz_cmpabs (s0, s1);
+    if (c > 0 || (c == 0 && mpz_sgn (s0) < 0))
+      {
+	mpz_swap (s0, s1);
+	mpz_sub (t0, t0, t1);
+      }
+  }
   if (u->_mp_size < 0)
     mpz_neg (s0, s0);
   if (v->_mp_size < 0)
@@ -3999,7 +4137,14 @@ mpz_invert (mpz_t r, const mpz_t u, const mpz_t m)
   mpz_t g, tr;
   int invertible;
 
-  if (u->_mp_size == 0 || mpz_cmpabs_ui (m, 1) <= 0)
+  /* As in GMP: modulo +-1 (the zero ring) every u is invertible, and the
+     inverse is 0.  (m = 0 is undefined in GMP; keep returning 0.) */
+  if (mpz_cmpabs_ui (m, 1) == 0)
+    {
+      r->_mp_size = 0;
+      return 1;
+    }
+  if (u->_mp_size == 0 || m->_mp_size == 0)
     return 0;
 
   mpz_init (g);
@@ -5431,7 +5576,7 @@ mpz_set_str (mpz_t r, const char *sp, int base)
   mp_size_t rn, alloc;
   mp_ptr rp;
   size_t dn, sn;
-  int sign;
+  int sign, prefix;
   unsigned char *dp;
 
   assert (base == 0 || (base >= 2 && base <= 62));
@@ -5442,6 +5587,19 @@ mpz_set_str (mpz_t r, const char *sp, int base)
   sign = (*sp == '-');
   sp += sign;
 
+  /* As in GMP, a digit must follow the sign: white space there used to be
+     skipped, and with base 0 the prefix detection below then saw the
+     space, so "- 012" read as decimal 12 while "-012" is octal. */
+  if (sign && isspace ((unsigned char) *sp))
+    {
+      r->_mp_size = 0;
+      return -1;
+    }
+
+  /* As in GMP, a "0x" or "0b" prefix needs no digits after it: alone, or
+     followed only by white space, it reads as 0.  (Upstream mini-gmp
+     rejected it.) */
+  prefix = 0;
   if (base == 0)
     {
       if (sp[0] == '0')
@@ -5450,11 +5608,13 @@ mpz_set_str (mpz_t r, const char *sp, int base)
 	    {
 	      base = 16;
 	      sp += 2;
+	      prefix = 1;
 	    }
 	  else if (sp[1] == 'b' || sp[1] == 'B')
 	    {
 	      base = 2;
 	      sp += 2;
+	      prefix = 1;
 	    }
 	  else
 	    base = 8;
@@ -5466,7 +5626,7 @@ mpz_set_str (mpz_t r, const char *sp, int base)
   if (!*sp)
     {
       r->_mp_size = 0;
-      return -1;
+      return prefix ? 0 : -1;
     }
   sn = strlen(sp);
   dp = (unsigned char *) gmp_alloc (sn);
@@ -5501,7 +5661,7 @@ mpz_set_str (mpz_t r, const char *sp, int base)
     {
       gmp_free (dp, sn);
       r->_mp_size = 0;
-      return -1;
+      return prefix ? 0 : -1;
     }
   bits = mpn_base_power_of_two_p (base);
 
@@ -5584,6 +5744,14 @@ mpz_import (mpz_t r, size_t count, int order, size_t size, int endian,
 
   assert (order == 1 || order == -1);
   assert (endian >= -1 && endian <= 1);
+
+  /* Nothing to read.  Return before the pointer adjustments below, which
+     would point outside src (undefined behaviour) for count or size 0. */
+  if (count == 0 || size == 0)
+    {
+      r->_mp_size = 0;
+      return;
+    }
 
   if (endian == 0)
     endian = gmp_detect_endian ();
