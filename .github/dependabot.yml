@@ -1,0 +1,13 @@
+# Weekly grouped updates. The cooldown leaves time for a compromised release to be pulled.
+# This repository is a fork: version updates must also be enabled in its settings.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      github-actions:
+        patterns: ["*"]
