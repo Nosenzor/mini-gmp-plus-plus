@@ -3,6 +3,7 @@
 [![CI](https://github.com/Nosenzor/mini-gmp-plus-plus/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/Nosenzor/mini-gmp-plus-plus/actions/workflows/build.yml)
 [![Fuzz](https://github.com/Nosenzor/mini-gmp-plus-plus/actions/workflows/fuzz.yml/badge.svg?branch=main)](https://github.com/Nosenzor/mini-gmp-plus-plus/actions/workflows/fuzz.yml)
 [![Security - Trivy](https://github.com/Nosenzor/mini-gmp-plus-plus/actions/workflows/trivy.yml/badge.svg?branch=main)](https://github.com/Nosenzor/mini-gmp-plus-plus/actions/workflows/trivy.yml)
+[![CodeQL](https://github.com/Nosenzor/mini-gmp-plus-plus/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/Nosenzor/mini-gmp-plus-plus/actions/workflows/codeql.yml)
 
 This is a fork of the mini version of the
 [GNU Multi-Precision library](https://gmplib.org/)
