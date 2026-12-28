@@ -5,7 +5,8 @@ Cross-compiles the library to WebAssembly and wraps the C++ classes `MiniMPZ`
 a TypeScript-friendly ES6 module via Emscripten's embind. The unmodified C core
 (`mini-gmp.c`, 64-bit limbs) runs in the browser/worker.
 
-An interactive demo page lives in [`web/`](../web/). A Node smoke test for the
+An interactive demo page lives in [`web/`](../web/), deployed at
+<https://nosenzor.github.io/mini-gmp-plus-plus/>. A Node smoke test for the
 module API is [`test/smoke-test.mjs`](test/smoke-test.mjs).
 
 ## Build
