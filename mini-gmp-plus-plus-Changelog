@@ -1,3 +1,18 @@
+2026-12-28: Romain Nosenzo <romain@h3d.ai> (with Claude)
+	WebAssembly demo: a float mode, and links to the live page.
+	* web/index.html, web/app.js: a switch between the integer calculator
+	(MiniMPZ, unchanged) and a float mode (MiniMPF).  The float mode reads
+	two decimal numbers, takes the nearest double of each, and shows a + b,
+	a - b or a * b exactly, as a decimal and as mantissa * 2^exponent,
+	then that result truncated to a double next to plain JavaScript double
+	arithmetic, then the exact values of the two inputs.  The exact
+	decimals are computed with the module's MiniMPZ (m * 5^k / 10^k).
+	MiniMPF has no division, so there is no division button.  The page
+	refuses text that is not a decimal number and numbers outside the
+	double range: MiniMPF(double) turns infinity and NaN into 0.
+	* README.md, Wasm/README.md: link the live demo,
+	https://nosenzor.github.io/mini-gmp-plus-plus/.
+
 2026-12-20: Romain Nosenzo <romain@h3d.ai> (with Claude)
 	Release 1.2.0.  Everything below since 1.1.1: the WebAssembly build
 	and its npm package, differential fuzzing against GMP and the bugs it

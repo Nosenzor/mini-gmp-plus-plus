@@ -5,8 +5,8 @@
 [![Security - Trivy](https://github.com/Nosenzor/mini-gmp-plus-plus/actions/workflows/trivy.yml/badge.svg?branch=main)](https://github.com/Nosenzor/mini-gmp-plus-plus/actions/workflows/trivy.yml)
 [![CodeQL](https://github.com/Nosenzor/mini-gmp-plus-plus/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/Nosenzor/mini-gmp-plus-plus/actions/workflows/codeql.yml)
 
-**[Try it in your browser](https://nosenzor.github.io/mini-gmp-plus-plus/)**: a big-integer
-calculator running on the library compiled to WebAssembly.
+**[Try it in your browser](https://nosenzor.github.io/mini-gmp-plus-plus/)**: a calculator for
+big integers and exact binary floats, running on the library compiled to WebAssembly.
 
 This is a fork of the mini version of the
 [GNU Multi-Precision library](https://gmplib.org/)
@@ -126,8 +126,8 @@ node Wasm/test/smoke-test.mjs
 This produces `builds/wasm-release/bin/mini-gmp-plus-plus.{js,wasm}`, an ES6
 module also packaged as the `mini-gmp-plus-plus-wasm` npm package on releases,
 with an interactive demo page in [web/](web/), live at
-<https://nosenzor.github.io/mini-gmp-plus-plus/>.  The page calculates with
-integers (`MiniMPZ`); `MiniMPF` is available from JavaScript.
+<https://nosenzor.github.io/mini-gmp-plus-plus/>.  The page calculates with big
+integers (`MiniMPZ`) and exact binary floats (`MiniMPF`).
 See [Wasm/README.md](Wasm/README.md) for details.
 
 _Bruno Lévy, November 2025_

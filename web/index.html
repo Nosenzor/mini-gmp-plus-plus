@@ -6,9 +6,10 @@
   <title>mini-gmp-plus-plus &mdash; WebAssembly demo</title>
   <style>
     body { font-family: system-ui, sans-serif; max-width: 42rem; margin: 2rem auto; padding: 0 1rem; }
-    input { font-family: ui-monospace, monospace; padding: 0.4rem; width: 100%; box-sizing: border-box; }
+    input:not([type=radio]) { font-family: ui-monospace, monospace; padding: 0.4rem; width: 100%; box-sizing: border-box; }
     button { margin: 0.5rem 0.5rem 0.5rem 0; padding: 0.4rem 0.9rem; }
-    #out { font-family: ui-monospace, monospace; background: #f4f4f4; padding: 0.8rem; white-space: pre-wrap; word-break: break-all; }
+    label { margin-right: 1.2rem; display: inline-block; white-space: nowrap; }
+    .out { font-family: ui-monospace, monospace; background: #f4f4f4; padding: 0.8rem; white-space: pre-wrap; word-break: break-all; }
     #status { color: #666; }
   </style>
 </head>
@@ -16,17 +17,37 @@
   <h1>mini-gmp-plus-plus in the browser (WASM)</h1>
   <p id="status">loading module&hellip;</p>
   <div id="app" hidden>
-    <p>Arbitrary-precision integers, computed in WebAssembly:</p>
-    <input id="a" value="123456789012345678901234567890">
-    <input id="b" value="987654321012345678901234567890">
-    <div>
-      <button data-op="add">a + b</button>
-      <button data-op="sub">a &minus; b</button>
-      <button data-op="mul">a &times; b</button>
-      <button data-op="div">a &div; b</button>
-      <button data-op="pow">a<sup>64</sup></button>
-    </div>
-    <div id="out"></div>
+    <p>
+      <label><input type="radio" name="mode" value="int" checked> Integers (MiniMPZ)</label>
+      <label><input type="radio" name="mode" value="float"> Floats (MiniMPF)</label>
+    </p>
+    <section id="int">
+      <p>Arbitrary-precision integers, computed in WebAssembly:</p>
+      <input id="a" aria-label="a" value="123456789012345678901234567890">
+      <input id="b" aria-label="b" value="987654321012345678901234567890">
+      <div>
+        <button data-op="add">a + b</button>
+        <button data-op="sub">a &minus; b</button>
+        <button data-op="mul">a &times; b</button>
+        <button data-op="div">a &div; b</button>
+        <button data-op="pow">a<sup>64</sup></button>
+      </div>
+      <div id="out" class="out"></div>
+    </section>
+    <section id="float" hidden>
+      <p>Exact binary floating point, computed in WebAssembly: each input
+      becomes the nearest double, then the sum, difference or product is
+      exact, kept as mantissa &times; 2<sup>exponent</sup> with no rounding.
+      (MiniMPF has no division: most quotients have no exact binary form.)</p>
+      <input id="fa" aria-label="a" value="0.1">
+      <input id="fb" aria-label="b" value="0.2">
+      <div>
+        <button data-op="add">a + b</button>
+        <button data-op="sub">a &minus; b</button>
+        <button data-op="mul">a &times; b</button>
+      </div>
+      <div id="fout" class="out"></div>
+    </section>
   </div>
   <script type="module" src="./app.js"></script>
 </body>
