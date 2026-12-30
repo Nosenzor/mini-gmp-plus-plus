@@ -29,7 +29,7 @@ repository are not taken into account.
 | | Bruno's version | This fork |
 |---|---|---|
 | APIs | C (`mpz_*`, `mpq_*`, `mpn_*`) | The same, plus fused C functions and the C++ classes `MiniMPZ` and `MiniMPF` |
-| Speed on small operands | Baseline | 1.7x to 2.6x faster with the same calls, up to 3.9x with the fused functions ([measurements](#speed)) |
+| Speed on small operands | Baseline | About 1.7x to 2.6x faster with the same calls, up to about 4x with the fused functions ([measurements](#speed)) |
 | Testing | `mini-gmp` test suite on Linux, macOS, Windows | Also wrapper tests, sanitizers, differential fuzzing against GMP, CodeQL and Trivy |
 | Linkage | Shared library | Shared or static |
 | Integration | Build from source | CMake package (`find_package`), vcpkg port, versioned releases |
@@ -39,22 +39,29 @@ repository are not taken into account.
 
 Time per operation in nanoseconds, lower is better. The same C program was run
 against both libraries, each built by its own `CMakeLists.txt` in Release mode
-(GCC 13.3, x86-64 cloud VM, best of 3 runs). Both gave identical results.
+(GCC 13.3, x86-64 cloud VM, best of 10 runs). Both gave identical results.
 
 | Operation (size of the inputs) | Bruno's version | This fork, same calls | This fork, fused functions |
 |---|---:|---:|---:|
-| 2x2 determinant (53 bits) | 33 | 14 (2.4x) | 8.5 (3.9x) |
-| 3x3 determinant (53 bits) | 163 | 62 (2.6x) | 52 (3.1x) |
-| 4x4 determinant (53 bits) | 590 | 266 (2.2x) | 198 (3.0x) |
+| 2x2 determinant (53 bits) | 33 | 14 (2.4x) | 8.4 (3.9x) |
+| 3x3 determinant (53 bits) | 162 | 62 (2.6x) | 52 (3.1x) |
+| 4x4 determinant (53 bits) | 583 | 256 (2.3x) | 191 (3.1x) |
 | 4D dot product (53 bits) | 79 | 30 (2.6x) | 21 (3.7x) |
-| 4D dot product (120 bits) | 95 | 42 (2.3x) | 44 (2.2x) |
-| 4x4 determinant (120 bits) | 781 | 456 (1.7x) | 547 (1.4x) |
-| Square root (384 bits) | 785 | 303 (2.6x) | |
-| GCD (120 bits) | 1331 | 577 (2.3x) | |
+| 4D dot product (120 bits) | 96 | 41 (2.3x) | 44 (2.2x) |
+| 4x4 determinant (120 bits) | 786 | 451 (1.7x) | 563 (1.4x) |
+| Square root (384 bits) | 758 | 301 (2.5x) | |
+| GCD (120 bits) | 1327 | 570 (2.3x) | |
 
 The fused functions pay off when each input fits in one 64-bit limb. With
 two-limb inputs, plain `mpz_mul` / `mpz_addmul` calls can be as fast or faster,
-so measure your own workload. Timings vary with the compiler and processor.
+so measure your own workload. Timings vary with the compiler and processor. On a
+shared virtual machine, a single run can also be slower by half or more.
+
+To run the comparison on your own machine (Linux or macOS, full clone):
+
+```bash
+benchmarks/compare_with_original.sh
+```
 
 The gains come from:
 - dedicated code for multiplying up to four limbs by one limb;

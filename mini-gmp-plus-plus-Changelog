@@ -1,3 +1,11 @@
+2026-12-30: Romain Nosenzo <romain@h3d.ai> (with Claude)
+	Say what this fork adds to Bruno Lévy's version, with a benchmark
+	to check the speed claim.  No library change.
+	* README.md: compare the fork with its starting point (e861772):
+	speed, new functions, C++ classes, bugs fixed, testing, packaging.
+	* benchmarks/compare_with_original.c, compare_with_original.sh:
+	build both versions and time the same kernels against each.
+
 2026-12-28: Romain Nosenzo <romain@h3d.ai> (with Claude)
 	WebAssembly demo: a float mode, and links to the live page.
 	* web/index.html, web/app.js: a switch between the integer calculator
