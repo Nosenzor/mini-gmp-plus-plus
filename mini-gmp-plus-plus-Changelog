@@ -1,4 +1,16 @@
 2026-12-30: Romain Nosenzo <romain@h3d.ai> (with Claude)
+	Built without SIMD, the library did not link the math library it
+	needs for sqrt() (mpz_rootrem), so a C program that linked it failed
+	with an undefined reference unless it added -lm.  SIMD builds got
+	libm through the C++ runtime.  Both shared and static builds were
+	affected.
+	* CMakeLists.txt: link libm on UNIX.  The installed package of a
+	static build passes it on to consumers.
+	* tests/t-link-c.c, tests/CMakeLists.txt: a C test that links the
+	library and nothing else.
+	* benchmarks/compare_with_original.sh: drop the -lm workaround.
+
+2026-12-30: Romain Nosenzo <romain@h3d.ai> (with Claude)
 	Say what this fork adds to Bruno Lévy's version, with a benchmark
 	to check the speed claim.  No library change.
 	* README.md: compare the fork with its starting point (e861772):

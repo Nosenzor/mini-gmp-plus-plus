@@ -134,6 +134,13 @@ else()
     target_compile_definitions(mini-gmp-plus-plus PUBLIC MINI_GMP_PLUS_STATIC)
 endif()
 
+# mini-gmp.c calls sqrt() (mpz_rootrem), so link the math library where it is a
+# separate one.  Static builds export the dependency to consumers.  Without it,
+# only builds with SIMD got libm, through the C++ runtime.
+if(UNIX)
+    target_link_libraries(mini-gmp-plus-plus PRIVATE m)
+endif()
+
 # Set include directories for building and installing
 target_include_directories(mini-gmp-plus-plus
     PUBLIC

@@ -44,6 +44,12 @@ endif()
 add_test(NAME debug_simd_test COMMAND debug_simd_test)
 set_tests_properties(debug_simd_test PROPERTIES TIMEOUT 30)
 
+# Links the library alone: no GMP, no libm, no test helpers.
+add_executable(t-link-c t-link-c.c)
+target_link_libraries(t-link-c mini-gmp-plus-plus)
+add_test(NAME t-link-c COMMAND t-link-c)
+set_tests_properties(t-link-c PROPERTIES TIMEOUT 30)
+
 foreach(T ${MINI_GMP_TESTS})
    if(${T} STREQUAL "test_simd_compatibility")
        # Special handling for SIMD compatibility test
