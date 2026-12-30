@@ -18,6 +18,7 @@
 - Disable SIMD if `xsimd` is unavailable: `cmake -Bbuild -DMINI_GMP_ENABLE_SIMD=OFF && cmake --build build`.
 - Enable C regression tests (needs system `gmp` discoverable via `pkg-config`): `cmake -Bbuild -DMINI_GMP_PLUS_WITH_TESTS=1 && cmake --build build`.
 - Run wrapper test executable: `./build/test_MiniMPZ`.
+- Static builds (`-DBUILD_SHARED_LIBS=OFF`) add `test_installed_c_consumer`, which installs the library and links a C-only project against it. Keep the library free of C++ runtime dependencies (`mini-gmp-simd.cpp` is compiled with `-fno-exceptions`).
 - Run C regression tests: `cd build/tests && ctest -C Release` (or `ctest -R t-mul` for one test).
 - CI reference for platform quirks (especially Windows `pkgconf`/`PKG_CONFIG_PATH`): `.github/workflows/build.yml`.
 

@@ -36,8 +36,7 @@ cmake -S "$work/src-orig" -B "$work/build-orig" -DCMAKE_BUILD_TYPE=Release "$@" 
 }
 
 # build <output> <headers> <library dir> <library> [compiler flags]
-# -lm: the fork's library calls sqrt() but, built without SIMD, does not link
-# the math library itself.
+# -lm is only a safeguard: the fork's library links the math library itself.
 build() {
     out=$1 inc=$2 dir=$3 lib=$4
     shift 4

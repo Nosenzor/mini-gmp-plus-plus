@@ -141,9 +141,29 @@ target_include_directories(mini-gmp-plus-plus
         $<INSTALL_INTERFACE:include>
 )
 
+# mini-gmp.c calls sqrt(), so link the math library where it is a separate one
+# (not with MSVC).  Without SIMD nothing else brings it in, and C programs
+# failed to link.  Linked by name: a static build's installed package then asks
+# consumers for "m", not for a path on the build machine.
+include(CheckLibraryExists)
+check_library_exists(m sqrt "" MINI_GMP_PLUS_HAVE_LIBM)
+if(MINI_GMP_PLUS_HAVE_LIBM)
+    target_link_libraries(mini-gmp-plus-plus PRIVATE m)
+endif()
+
 if(MINI_GMP_ENABLE_SIMD)
     target_compile_definitions(mini-gmp-plus-plus PRIVATE MINI_GMP_SIMD)
     target_compile_features(mini-gmp-plus-plus PRIVATE cxx_std_17)
+
+    # A static library carries no C++ runtime with it, so mini-gmp-simd.cpp
+    # must not need one: C programs link the archive with the C compiler.  With
+    # exceptions on, GCC (and Clang in unoptimized builds) refers to symbols of
+    # the C++ runtime such as __gxx_personality_v0.  Nothing here throws.
+    # MSVC and clang-cl record their runtime libraries in the object files.
+    if(NOT MSVC AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(mini-gmp-plus-plus PRIVATE
+            $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions>)
+    endif()
 
     # Handle different xsimd installation methods.
     #
@@ -221,6 +241,32 @@ endif()
 
 # Add C++ wrapper test executable (only if not being built by vcpkg)
 if(NOT DEFINED VCPKG_TARGET_TRIPLET AND NOT CMAKE_CROSSCOMPILING)
+    # Links the library alone: fails to link if the library does not carry
+    # its own dependencies.  The C++ tests below cannot tell, since the C++
+    # runtime brings the math library with it.
+    add_executable(test_c_consumer tests/test_c_consumer.c)
+    target_link_libraries(test_c_consumer mini-gmp-plus-plus)
+    add_test(NAME test_c_consumer COMMAND test_c_consumer)
+    set_tests_properties(test_c_consumer PROPERTIES TIMEOUT 30)
+
+    # A static library carries no link dependencies of its own, so also check
+    # that a project in C only can link the installed package.
+    if(NOT BUILD_SHARED_LIBS)
+        add_test(NAME test_installed_c_consumer
+            COMMAND ${CMAKE_COMMAND}
+                "-DBUILD_DIR=${CMAKE_CURRENT_BINARY_DIR}"
+                "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/installed_c_consumer"
+                "-DCONFIG=$<CONFIG>"
+                "-DGENERATOR=${CMAKE_GENERATOR}"
+                "-DGENERATOR_PLATFORM=${CMAKE_GENERATOR_PLATFORM}"
+                "-DMAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}"
+                "-DC_COMPILER=${CMAKE_C_COMPILER}"
+                "-DC_FLAGS=${CMAKE_C_FLAGS}"
+                "-DLINKER_FLAGS=${CMAKE_EXE_LINKER_FLAGS}"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/installed_c_consumer.cmake")
+        set_tests_properties(test_installed_c_consumer PROPERTIES TIMEOUT 120)
+    endif()
+
     add_executable(test_MiniMPZ tests/test_MiniMPZ.cpp)
     target_link_libraries(test_MiniMPZ mini-gmp-plus-plus)
     add_test(NAME test_MiniMPZ COMMAND test_MiniMPZ)

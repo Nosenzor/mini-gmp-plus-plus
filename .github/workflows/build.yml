@@ -101,6 +101,43 @@ jobs:
       - name: Test
         run: ctest --preset ${{ matrix.preset }} --output-on-failure
 
+  # Static builds: also run test_installed_c_consumer, a project in C only that
+  # links the installed package.  The jobs above build the shared library.
+  static:
+    name: static / ${{ matrix.os_name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, os_name: Linux }
+          - { os: macos-latest,  os_name: macOS }
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgmp-dev pkg-config libxsimd-dev
+
+      - name: Install dependencies (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew update
+          brew install gmp pkgconf xsimd
+
+      - name: Configure
+        run: cmake --preset release-tests -DBUILD_SHARED_LIBS=OFF
+
+      - name: Build
+        run: cmake --build --preset release-tests
+
+      - name: Test
+        run: ctest --preset release-tests --output-on-failure
+
   sanitize:
     name: sanitize / ${{ matrix.preset }}
     runs-on: ubuntu-latest
