@@ -1,4 +1,22 @@
 2026-12-30: Romain Nosenzo <romain@h3d.ai> (with Claude)
+	Let programs written in C only link a static SIMD build.  They
+	failed with "undefined reference to `__gxx_personality_v0'": the C
+	compiler links them, without the C++ runtime, and
+	mini-gmp-simd.cpp was compiled with C++ exceptions.
+	* CMakeLists.txt: compile the C++ source with -fno-exceptions (GCC
+	and Clang, not MSVC or clang-cl), so it needs no C++ runtime.
+	Nothing in it throws.  The shared library no longer depends on
+	libstdc++ (seen with GCC 13 on Linux); it exports the same symbols.
+	* CMakeLists.txt, tests/installed_c_consumer.cmake,
+	tests/c_consumer/CMakeLists.txt: in static builds, the new test
+	test_installed_c_consumer installs the library to a scratch prefix,
+	then builds and runs a project in C only against it.
+	* tests/test_c_consumer.c: also build against the installed headers,
+	and call mpz_popcount.
+	* .github/workflows/build.yml: new job "static" (Linux and macOS);
+	the other jobs build the shared library.
+
+2026-12-30: Romain Nosenzo <romain@h3d.ai> (with Claude)
 	Link the math library.  mini-gmp.c calls sqrt() (mpz_rootrem), but
 	CMakeLists.txt never linked libm, so on Linux a C program using the
 	library built without SIMD failed with "undefined reference to
