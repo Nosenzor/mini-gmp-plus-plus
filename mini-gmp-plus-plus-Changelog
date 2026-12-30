@@ -1,4 +1,16 @@
 2026-12-30: Romain Nosenzo <romain@h3d.ai> (with Claude)
+	Link the math library.  mini-gmp.c calls sqrt() (mpz_rootrem), but
+	CMakeLists.txt never linked libm, so on Linux a C program using the
+	library built without SIMD failed with "undefined reference to
+	`sqrt'".  SIMD builds got libm through the C++ runtime.
+	* CMakeLists.txt: link m where it exists (not with MSVC).  The
+	installed package of a static build carries it to consumers.
+	* tests/test_c_consumer.c: new, a C program linking the library and
+	nothing else; fails to link in a no-SIMD build without the fix.  The
+	C regression tests could not catch this: they link m themselves.
+	* benchmarks/compare_with_original.sh: update the comment on -lm.
+
+2026-12-30: Romain Nosenzo <romain@h3d.ai> (with Claude)
 	Say what this fork adds to Bruno Lévy's version, with a benchmark
 	to check the speed claim.  No library change.
 	* README.md: compare the fork with its starting point (e861772):

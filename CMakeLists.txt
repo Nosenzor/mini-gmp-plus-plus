@@ -141,6 +141,16 @@ target_include_directories(mini-gmp-plus-plus
         $<INSTALL_INTERFACE:include>
 )
 
+# mini-gmp.c calls sqrt(), so link the math library where it is a separate one
+# (not with MSVC).  Without SIMD nothing else brings it in, and C programs
+# failed to link.  Linked by name: a static build's installed package then asks
+# consumers for "m", not for a path on the build machine.
+include(CheckLibraryExists)
+check_library_exists(m sqrt "" MINI_GMP_PLUS_HAVE_LIBM)
+if(MINI_GMP_PLUS_HAVE_LIBM)
+    target_link_libraries(mini-gmp-plus-plus PRIVATE m)
+endif()
+
 if(MINI_GMP_ENABLE_SIMD)
     target_compile_definitions(mini-gmp-plus-plus PRIVATE MINI_GMP_SIMD)
     target_compile_features(mini-gmp-plus-plus PRIVATE cxx_std_17)
@@ -221,6 +231,14 @@ endif()
 
 # Add C++ wrapper test executable (only if not being built by vcpkg)
 if(NOT DEFINED VCPKG_TARGET_TRIPLET AND NOT CMAKE_CROSSCOMPILING)
+    # Links the library alone: fails to link if the library does not carry
+    # its own dependencies.  The C++ tests below cannot tell, since the C++
+    # runtime brings the math library with it.
+    add_executable(test_c_consumer tests/test_c_consumer.c)
+    target_link_libraries(test_c_consumer mini-gmp-plus-plus)
+    add_test(NAME test_c_consumer COMMAND test_c_consumer)
+    set_tests_properties(test_c_consumer PROPERTIES TIMEOUT 30)
+
     add_executable(test_MiniMPZ tests/test_MiniMPZ.cpp)
     target_link_libraries(test_MiniMPZ mini-gmp-plus-plus)
     add_test(NAME test_MiniMPZ COMMAND test_MiniMPZ)
